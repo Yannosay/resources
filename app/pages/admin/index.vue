@@ -7,7 +7,18 @@
           {{ isAdmin ? 'All resources on the platform.' : 'Your resources.' }}
         </p>
       </div>
-      <NuxtLink to="/admin/upload" class="admin-dashboard__cta">Upload resource</NuxtLink>
+      <div class="admin-dashboard__actions">
+        <button
+          v-if="missingThumbnails.length"
+          type="button"
+          class="admin-dashboard__secondary"
+          :disabled="thumbProgress !== null"
+          @click="backfillThumbnails"
+        >
+          {{ thumbProgress ? `Generating ${thumbProgress.done}/${thumbProgress.total}…` : `Generate ${missingThumbnails.length} missing thumbnail${missingThumbnails.length === 1 ? '' : 's'}` }}
+        </button>
+        <NuxtLink to="/admin/upload" class="admin-dashboard__cta">Upload resource</NuxtLink>
+      </div>
     </header>
 
     <p v-if="pending" class="admin-dashboard__state">Loading…</p>
@@ -135,6 +146,7 @@ import { computed, ref } from 'vue'
 import type { ResourceCategory, ResourceStatus, ResourceVisibility } from '~~/shared/resource'
 import { CATEGORY_DEFS } from '~~/shared/resource'
 import { STATUS_LABELS, VISIBILITY_LABELS } from '~/utils/format'
+import { generateThumbnail } from '~/utils/thumbnail'
 
 definePageMeta({
   layout: 'admin',
@@ -160,6 +172,8 @@ interface AdminResource {
   tags?: string[]
   uploadedAt: string
   updatedAt: string
+  hasThumbnail: boolean
+  thumbnailSource: { url: string; kind: 'image' | 'video' } | null
 }
 
 type StatusFilter = 'all' | ResourceStatus
@@ -174,12 +188,27 @@ const statusFilters: { value: StatusFilter; label: string }[] = [
   { value: 'archived', label: 'Archived' }
 ]
 
-const { data: resourceData, pending, error } = await useFetch<{ resources: AdminResource[], scope: string }>(
+const { data: resourceData, pending, error, refresh } = await useFetch<{ resources: AdminResource[], scope: string }>(
   '/api/admin/resources',
   { key: 'admin-resources' }
 )
 
 const resources = computed<AdminResource[]>(() => resourceData.value?.resources ?? [])
+
+const missingThumbnails = computed(() => resources.value.filter(r => !r.hasThumbnail && r.thumbnailSource))
+const thumbProgress = ref<{ done: number; total: number } | null>(null)
+
+async function backfillThumbnails(): Promise<void> {
+  const todo = missingThumbnails.value
+  if (!todo.length || thumbProgress.value) return
+  thumbProgress.value = { done: 0, total: todo.length }
+  for (const r of todo) {
+    await generateThumbnail(r.slug, r.thumbnailSource!)
+    thumbProgress.value = { done: thumbProgress.value.done + 1, total: todo.length }
+  }
+  thumbProgress.value = null
+  await refresh()
+}
 
 const query = ref('')
 const visibilityFilter = ref<'all' | ResourceVisibility>('all')
@@ -350,6 +379,26 @@ function formatBytes(bytes: number): string {
   gap: 1rem;
   padding: 1.1rem 1.5rem;
   border-bottom: 1px solid rgba(245, 245, 246, 0.08);
+}
+
+.admin-dashboard__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.admin-dashboard__secondary {
+  padding: 0.6rem 1rem;
+  font-family: inherit;
+  font-size: 0.72rem;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  cursor: pointer;
+
+  &:disabled { opacity: 0.6; cursor: default; }
 }
 
 .resource-table__tools {

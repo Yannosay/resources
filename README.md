@@ -21,7 +21,15 @@ with R2 for files and KV for metadata and sessions.
     pnpm build
     pnpm exec wrangler pages dev dist   # production build on the real Workers runtime
 
-    pnpm typecheck
+    pnpm typecheck      # vue-tsc over app and server
+
+    # End-to-end tests against the production build (local state only)
+    pnpm build
+    pnpm exec wrangler pages dev dist --port 8799 --persist-to .wrangler/e2e-state
+    pnpm test:e2e       # in a second terminal
+
+CI (`.github/workflows/ci.yml`) runs the typecheck, the build and the
+end-to-end suite on every push to `main` and every pull request.
 
 ## Deployment
 
@@ -59,6 +67,7 @@ Files (stable, embeddable, served inline with range support):
 - `/d/<slug>`: download (a ZIP when the resource has several files)
 - `/d/<slug>?file=<n>`: download one file
 - `/c/<slug>`: cover or poster image
+- `/t/<slug>?v=<version>`: card thumbnail (640px WebP, cached for a long time)
 
 The old `/api/public/resources/<slug>/download[?file=n][&inline=1]` URLs
 redirect permanently to the URLs above, so existing embeds keep working.
@@ -111,6 +120,11 @@ their viewer's own navigation instead.
   working when file names stay the same), cover image
 - Members: roles, disable, remove; invites valid for up to 7 days
 - Audit log of sign-ins and every content or membership change
+- Thumbnails: the uploader's browser renders a 640px WebP from the cover,
+  the first image or a video frame. Missing ones are generated when an edit
+  page is opened, or all at once from the dashboard
+- Storage maintenance (audit page): finds and deletes files no resource
+  references (abandoned uploads) that are older than 24 hours
 
 ## KV usage
 

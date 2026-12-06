@@ -12,6 +12,7 @@ const SESSION_FREE_PATHS = new Set([
 
 const ADMIN_ONLY_PREFIXES = [
   '/api/admin/audit',
+  '/api/admin/maintenance',
   '/api/admin/invites',
   '/api/admin/users'
 ]

@@ -158,15 +158,20 @@ function prettyHost(url: string): string {
   border: 1px solid var(--line);
 }
 
+/*
+ * The avatar overlaps the banner by --overlap; the name block is pushed down
+ * by the same amount so it always starts below the banner edge.
+ */
 .profile__head {
+  --overlap: 3rem;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 1.25rem;
-  margin-top: -4rem;
+  margin-top: calc(var(--overlap) * -1);
   padding-left: 1.5rem;
 
   @media (max-width: 640px) {
-    margin-top: -3rem;
+    --overlap: 2.25rem;
     padding-left: 0.5rem;
     gap: 0.9rem;
   }
@@ -202,7 +207,7 @@ function prettyHost(url: string): string {
 }
 
 .profile__headings {
-  padding-bottom: 0.5rem;
+  padding-top: calc(var(--overlap) + 0.6rem);
   min-width: 0;
 }
 

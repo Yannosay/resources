@@ -4,21 +4,27 @@ import { CATEGORY_DEFS, RESOURCE_CATEGORIES } from '~~/shared/resource'
 import type { PublicResourceSummary } from '~~/shared/resource'
 import ResourceCard from '~/components/ui/ResourceCard.vue'
 import PillButton from '~/components/ui/PillButton.vue'
+import CategoryIcon from '~/components/ui/CategoryIcon.vue'
 
 useHead({ title: 'Free production assets', titleTemplate: '%s | Yannosay Resources' })
 
+// One request serves both the recent list and the per-category counts.
 const { data } = await useFetch<{ resources: PublicResourceSummary[] }>('/api/public/resources', {
-  key: 'home-recent',
-  query: { limit: 6 },
+  key: 'home-public',
   default: () => ({ resources: [] })
 })
 
-const recent = computed(() => data.value?.resources ?? [])
-const categories = RESOURCE_CATEGORIES.map(value => ({
-  value,
-  label: CATEGORY_DEFS[value].label,
-  description: CATEGORY_DEFS[value].description
-}))
+const recent = computed(() => (data.value?.resources ?? []).slice(0, 8))
+const categories = computed(() => {
+  const counts = new Map<string, number>()
+  for (const r of data.value?.resources ?? []) counts.set(r.category, (counts.get(r.category) ?? 0) + 1)
+  return RESOURCE_CATEGORIES.map(value => ({
+    value,
+    label: CATEGORY_DEFS[value].label,
+    description: CATEGORY_DEFS[value].description,
+    count: counts.get(value) ?? 0
+  }))
+})
 </script>
 
 <template>
@@ -60,7 +66,12 @@ const categories = RESOURCE_CATEGORIES.map(value => ({
           :key="c.value"
           :to="`/browse/${c.value}`"
           class="home__category"
+          :class="{ 'home__category--empty': c.count === 0 }"
         >
+          <span class="home__category-top">
+            <CategoryIcon :category="c.value" :size="20" />
+            <span class="home__category-count">{{ c.count }}</span>
+          </span>
           <span class="home__category-label">{{ c.label }}</span>
           <span v-if="c.description" class="home__category-desc">{{ c.description }}</span>
         </NuxtLink>
@@ -173,6 +184,23 @@ const categories = RESOURCE_CATEGORIES.map(value => ({
       border-color: var(--line-strong);
       background: var(--bg-hover);
     }
+  }
+
+  &__category-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.4rem;
+  }
+
+  &__category-count {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--fg-dim);
+  }
+
+  &__category--empty {
+    opacity: 0.55;
   }
 
   &__category-label {

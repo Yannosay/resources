@@ -7,8 +7,10 @@ import { recordAudit } from '../../../../utils/audit'
 export default defineEventHandler(async (event) => {
   const { session, record } = await requireEditableResource(event)
   if (!record.coverKey) return { ok: true }
-  await putResourceRecord(event, { ...record, coverKey: null, coverMimeType: null, updatedAt: new Date().toISOString() })
+  // The thumbnail was most likely made from this cover, so it goes too.
+  await putResourceRecord(event, { ...record, coverKey: null, coverMimeType: null, thumbKey: null, updatedAt: new Date().toISOString() })
   await getStorage(event).delete(record.coverKey).catch(() => undefined)
+  if (record.thumbKey) await getStorage(event).delete(record.thumbKey).catch(() => undefined)
   recordAudit(event, 'resource.cover_changed', { actor: session.username, target: record.slug, details: { action: 'removed' } })
   return { ok: true }
 })

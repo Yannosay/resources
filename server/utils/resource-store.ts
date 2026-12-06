@@ -26,6 +26,8 @@ export interface ResourceRecord {
 
   coverKey: string | null
   coverMimeType: string | null
+  /** Small WebP preview for cards, generated in the uploader's browser. */
+  thumbKey: string | null
 
   assetPrefix: string
   storageKey: string
@@ -88,6 +90,7 @@ export function normalizeRecord(raw: unknown): ResourceRecord | null {
     primaryFileKey,
     coverKey: str(input.coverKey, 600) || null,
     coverMimeType: str(input.coverMimeType, 100) || null,
+    thumbKey: str(input.thumbKey, 600) || null,
     assetPrefix,
     storageKey: legacyStorageKey,
     ownerUsername: str(input.ownerUsername, 64),

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { formatBytes } from '~/utils/format'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 useHead({ title: 'Audit log', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
@@ -33,7 +34,48 @@ const LABELS: Record<string, string> = {
   'user.updated': 'Changed member',
   'user.deleted': 'Removed member',
   'invite.created': 'Created invite',
-  'invite.revoked': 'Revoked invite'
+  'invite.revoked': 'Revoked invite',
+  'storage.cleaned': 'Cleaned storage'
+}
+
+interface StorageScan {
+  scanned: number
+  orphanCount: number
+  orphanBytes: number
+  truncated: boolean
+  sample: Array<{ key: string; size: number; uploaded: string }>
+}
+
+const scan = ref<StorageScan | null>(null)
+const scanState = ref<'idle' | 'scanning' | 'cleaning'>('idle')
+const scanMessage = ref('')
+
+async function scanStorage(): Promise<void> {
+  scanState.value = 'scanning'
+  scanMessage.value = ''
+  try {
+    scan.value = await $fetch<StorageScan>('/api/admin/maintenance/storage')
+  } catch {
+    scanMessage.value = 'The scan failed.'
+  } finally {
+    scanState.value = 'idle'
+  }
+}
+
+async function cleanStorage(): Promise<void> {
+  if (!scan.value?.orphanCount) return
+  if (!window.confirm(`Delete ${scan.value.orphanCount} unreferenced file(s) (${formatBytes(scan.value.orphanBytes)})? No resource uses them.`)) return
+  scanState.value = 'cleaning'
+  try {
+    const result = await $fetch<{ deleted: number; bytes: number }>('/api/admin/maintenance/storage', { method: 'POST' })
+    scanMessage.value = `Deleted ${result.deleted} file(s), ${formatBytes(result.bytes)} freed.`
+    scan.value = null
+    await load()
+  } catch {
+    scanMessage.value = 'Cleanup failed.'
+  } finally {
+    scanState.value = 'idle'
+  }
 }
 
 async function load(more = false): Promise<void> {
@@ -90,6 +132,29 @@ onMounted(() => { void load() })
       </div>
       <input v-model="filter" type="search" class="audit__filter" placeholder="Filter loaded entries…" aria-label="Filter entries">
     </header>
+
+    <section v-if="isAdmin" class="maint">
+      <div class="maint__text">
+        <h2 class="maint__title">Storage maintenance</h2>
+        <p class="maint__body">
+          Finds files no resource refers to (left by uploads that were abandoned midway) that are older than 24 hours.
+        </p>
+        <p v-if="scan" class="maint__result">
+          Scanned {{ scan.scanned.toLocaleString('en') }} files:
+          <strong>{{ scan.orphanCount }}</strong> unreferenced ({{ formatBytes(scan.orphanBytes) }}).
+          <template v-if="scan.truncated"> Scan stopped early; run it again after cleaning.</template>
+        </p>
+        <p v-if="scanMessage" class="maint__result">{{ scanMessage }}</p>
+      </div>
+      <div class="maint__actions">
+        <button type="button" class="btn" :disabled="scanState !== 'idle'" @click="scanStorage">
+          {{ scanState === 'scanning' ? 'Scanning…' : 'Scan storage' }}
+        </button>
+        <button v-if="scan?.orphanCount" type="button" class="btn btn--danger" :disabled="scanState !== 'idle'" @click="cleanStorage">
+          {{ scanState === 'cleaning' ? 'Deleting…' : `Delete ${scan.orphanCount} files` }}
+        </button>
+      </div>
+    </section>
 
     <p v-if="!isAdmin" class="audit__state">Only admins can view the audit log.</p>
     <p v-else-if="failed" class="audit__state audit__state--error">The audit log could not be loaded.</p>
@@ -149,6 +214,26 @@ onMounted(() => { void load() })
   border-radius: var(--radius-sm);
 }
 
+.maint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.25rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.maint__text { min-width: 0; flex: 1 1 20rem; }
+.maint__title { font-size: 0.68rem; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-dim); }
+.maint__body { margin-top: 0.35rem; font-size: 0.75rem; color: var(--fg-muted); }
+.maint__result { margin-top: 0.35rem; font-size: 0.75rem; }
+.maint__actions { display: flex; gap: 0.5rem; }
+.btn--danger { color: var(--danger); border-color: rgba(248, 113, 113, 0.4); }
+
 .audit__state { color: var(--fg-muted); font-size: 0.85rem; }
 .audit__state--error { color: var(--danger); }
 
@@ -203,6 +288,7 @@ onMounted(() => { void load() })
   &--resource { color: var(--success); }
   &--user { color: var(--warning); }
   &--invite { color: #f9a8d4; }
+  &--storage { color: var(--fg-muted); }
 }
 
 .btn {

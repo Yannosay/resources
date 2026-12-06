@@ -77,6 +77,7 @@ export default defineEventHandler(async (event) => {
       primaryFileKey: primary.key,
       coverKey: null,
       coverMimeType: null,
+      thumbKey: null,
       assetPrefix: assetPrefixFor(upload.slug),
       storageKey: '',
       ownerUsername: session.username,
@@ -117,8 +118,11 @@ export default defineEventHandler(async (event) => {
     primaryFileKey: primary.key,
     assetPrefix: assetPrefixFor(upload.slug),
     storageKey: '',
+    // Without a cover the thumbnail was made from the old files; the editor regenerates it.
+    thumbKey: record.coverKey ? record.thumbKey : null,
     updatedAt: now
   })
+  if (!record.coverKey && record.thumbKey) await storage.delete(record.thumbKey).catch(() => undefined)
   const keep = new Set(manifestFiles.map(f => f.key))
   const stale = [...(previous?.files.map(f => f.key) ?? []), record.storageKey].filter(k => k && !keep.has(k))
   await Promise.all(stale.map(k => storage.delete(k).catch(() => undefined)))

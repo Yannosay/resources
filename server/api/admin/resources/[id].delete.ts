@@ -24,6 +24,7 @@ export default defineEventHandler(async (event) => {
 
   await deleteResourceAssets(event, slug, { storageKey: record.storageKey || undefined })
   if (record.coverKey) await getStorage(event).delete(record.coverKey).catch(() => undefined)
+  if (record.thumbKey) await getStorage(event).delete(record.thumbKey).catch(() => undefined)
   await deleteResourceRecord(event, slug)
   recordAudit(event, 'resource.deleted', { actor: session.username, target: slug, details: { title: record.title, owner: record.ownerUsername } })
 
