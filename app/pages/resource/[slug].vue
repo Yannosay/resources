@@ -99,11 +99,11 @@ useHead({ link: [{ rel: 'canonical', href: `${siteUrl}/resource/${slug.value}` }
       <p class="head__meta">
         <CategoryIcon :category="r.category" :size="14" />
         <span>{{ categoryDef.label }}</span>
-        <span v-if="r.visibility !== 'general'">· {{ VISIBILITY_LABELS[r.visibility] }}</span>
-        <span v-if="r.status !== 'published'">· {{ STATUS_LABELS[r.status] }}</span>
-        <span>· {{ formatBytes(r.size) }}</span>
-        <span v-if="isMultiFile">· {{ r.fileCount }} files</span>
-        <span>· {{ r.downloads }} {{ r.downloads === 1 ? 'download' : 'downloads' }}</span>
+        <span v-if="r.visibility !== 'general'">{{ VISIBILITY_LABELS[r.visibility] }}</span>
+        <span v-if="r.status !== 'published'">{{ STATUS_LABELS[r.status] }}</span>
+        <span>{{ formatBytes(r.size) }}</span>
+        <span v-if="isMultiFile">{{ r.fileCount }} files</span>
+        <span>{{ r.downloads }} {{ r.downloads === 1 ? 'download' : 'downloads' }}</span>
       </p>
     </header>
 
@@ -184,7 +184,7 @@ useHead({ link: [{ rel: 'canonical', href: `${siteUrl}/resource/${slug.value}` }
 
     <section v-if="related.length" class="related" aria-labelledby="related-title">
       <header class="related__head">
-        <h2 id="related-title" class="display display--section">More {{ categoryDef.label.toLowerCase() }}<em>.</em></h2>
+        <h2 id="related-title" class="display display--section">More {{ categoryDef.label.toLowerCase() }}</h2>
         <NuxtLink :to="`/browse/${r.category}`" class="related__all">View all &rarr;</NuxtLink>
       </header>
       <div class="related__grid">
@@ -230,7 +230,7 @@ useHead({ link: [{ rel: 'canonical', href: `${siteUrl}/resource/${slug.value}` }
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.4rem 1.1rem;
     font-size: 0.74rem;
     color: var(--fg-muted);
   }

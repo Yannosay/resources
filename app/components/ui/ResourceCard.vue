@@ -29,7 +29,7 @@ const meta = computed(() => {
   const s = props.resource.status
   if (props.showStatusBadge && s && s !== 'published') parts.push(STATUS_LABELS[s])
   parts.push(formatBytes(props.resource.size))
-  return parts.join(' · ')
+  return parts
 })
 </script>
 
@@ -55,7 +55,7 @@ const meta = computed(() => {
       </h3>
       <p v-if="resource.description" class="card__desc">{{ resource.description }}</p>
       <p class="card__meta">
-        <span>{{ meta }}</span>
+        <span class="card__facts"><span v-for="part in meta" :key="part">{{ part }}</span></span>
         <span class="card__downloads" :title="`${resource.downloads} downloads`">
           {{ formatCount(resource.downloads) }} <span class="visually-hidden">downloads</span>
           <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
@@ -167,6 +167,12 @@ const meta = computed(() => {
   padding-top: 0.4rem;
   font-size: 0.64rem;
   color: var(--fg-dim);
+}
+
+.card__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
 }
 
 .card__downloads {

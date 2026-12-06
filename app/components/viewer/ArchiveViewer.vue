@@ -57,7 +57,7 @@ onMounted(load)
       <div class="archive__info">
         <span class="archive__name truncate">{{ file.name }}</span>
         <span class="archive__meta">
-          {{ formatBytes(file.size) }}<template v-if="state === 'ready'"> compressed · {{ files.length.toLocaleString('en') }} files · {{ formatBytes(totalSize) }} unpacked</template>
+          {{ formatBytes(file.size) }}<template v-if="state === 'ready'">, {{ files.length.toLocaleString('en') }} {{ files.length === 1 ? 'file' : 'files' }}, {{ formatBytes(totalSize) }} unpacked</template>
         </span>
       </div>
     </div>

@@ -170,7 +170,7 @@ onMounted(() => { if (videoEl.value?.error) videoError.value = true })
             </svg>
           </div>
           <p class="fallback__name">{{ current.name }}</p>
-          <p class="fallback__meta">{{ formatBytes(current.size) }} · {{ current.name.split('.').pop()?.toUpperCase() }}</p>
+          <p class="fallback__meta">{{ current.name.split('.').pop()?.toUpperCase() }} file, {{ formatBytes(current.size) }}</p>
           <p class="fallback__hint">
             {{ current.kind === 'document'
               ? 'Word-processor documents cannot be previewed in the browser.'

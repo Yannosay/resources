@@ -329,7 +329,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="upload">
     <header class="upload__head">
-      <h1 class="display display--section">Upload<em>.</em></h1>
+      <h1 class="display display--section">Upload</h1>
       <p class="lede">Choose what you are uploading. The form adapts to the category: accepted files, required details and previews.</p>
     </header>
 
@@ -379,7 +379,7 @@ onBeforeUnmount(() => {
             <PillButton size="sm" :disabled="busy" @click="fileInput?.click()">{{ allowMultiple ? 'Choose files' : 'Choose file' }}</PillButton>
             <PillButton v-if="allowFolder" size="sm" :disabled="busy" @click="folderInput?.click()">Choose folder</PillButton>
           </div>
-          <p class="drop__hint">{{ def.upload.hint }} · up to {{ maxFiles }} {{ maxFiles === 1 ? 'file' : 'files' }}, {{ formatBytes(UPLOAD_LIMITS.MAX_FILE_BYTES) }} each</p>
+          <p class="drop__hint">{{ def.upload.hint }}. Up to {{ maxFiles }} {{ maxFiles === 1 ? 'file' : 'files' }}, {{ formatBytes(UPLOAD_LIMITS.MAX_FILE_BYTES) }} each</p>
         </div>
         <input ref="fileInput" type="file" hidden :accept="acceptAttr" :multiple="allowMultiple" @change="onPick">
         <input ref="folderInput" type="file" hidden webkitdirectory multiple @change="onPick">
@@ -392,7 +392,7 @@ onBeforeUnmount(() => {
 
         <div v-if="files.length" class="files">
           <div class="files__head">
-            <span>{{ files.length }} {{ files.length === 1 ? 'file' : 'files' }} · {{ formatBytes(totalBytes) }}</span>
+            <span>{{ files.length }} {{ files.length === 1 ? 'file' : 'files' }}, {{ formatBytes(totalBytes) }}</span>
             <button type="button" class="link" :disabled="busy" @click="files = []">Remove all</button>
           </div>
           <ul class="files__list">
@@ -450,7 +450,7 @@ onBeforeUnmount(() => {
           <p id="f-slug-status" class="slug__status" :class="`slug__status--${showSlugError ? 'error' : slugState}`" aria-live="polite">
             <template v-if="showSlugError">{{ errors.slug }}</template>
             <template v-else-if="slugState === 'checking'">Checking…</template>
-            <template v-else-if="slugState === 'available'">Available · {{ siteUrl }}/resource/{{ slugify(slug) }}</template>
+            <template v-else-if="slugState === 'available'">Available: {{ siteUrl }}/resource/{{ slugify(slug) }}</template>
             <template v-else-if="slugState === 'taken'">{{ slugMessage }}</template>
             <template v-else>Lowercase letters, digits and hyphens. Spaces become hyphens. Filled in from the title until you edit it.</template>
           </p>
@@ -469,7 +469,7 @@ onBeforeUnmount(() => {
         <div class="bar__inner">
           <div v-if="busy" class="bar__progress" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
             <div class="bar__track"><div class="bar__fill" :style="{ width: `${percent}%` }" /></div>
-            <span class="bar__text">{{ phase === 'finishing' ? 'Finishing…' : `${percent}% · ${formatBytes(progress.loaded)} of ${formatBytes(progress.total)}` }}</span>
+            <span class="bar__text">{{ phase === 'finishing' ? 'Finishing…' : `${percent}%, ${formatBytes(progress.loaded)} of ${formatBytes(progress.total)}` }}</span>
           </div>
           <p v-else-if="failure" class="bar__msg bar__msg--error" role="alert">{{ failure }}</p>
           <p v-else-if="submitAttempted && errorCount" class="bar__msg bar__msg--error" role="alert">

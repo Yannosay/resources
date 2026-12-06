@@ -34,7 +34,7 @@
             <p class="member-card__handle">@{{ member.username }}</p>
           </div>
 
-          <span :class="['member-card__role', `member-card__role--${member.role}`]">{{ member.role }}</span>
+          <span :class="['member-card__role', `member-card__role--${member.role}`]">{{ member.role === 'admin' ? 'Admin' : 'Member' }}</span>
         </div>
 
         <dl class="member-card__stats">
@@ -56,7 +56,6 @@
           <p class="member-card__meta">
             <span>Joined {{ formatShort(member.createdAt) }}</span>
             <template v-if="member.lastLoginAt">
-              <span class="dot" aria-hidden="true">·</span>
               <span>Seen {{ formatRelative(member.lastLoginAt) }}</span>
             </template>
           </p>
@@ -91,7 +90,7 @@
                 Remove
               </button>
             </template>
-            <span v-else-if="member.username === currentUsername" class="member-card__self">You</span>
+            <span v-else-if="member.username === currentUsername" class="member-card__self">This is you</span>
           </div>
         </div>
 
@@ -153,7 +152,8 @@ function formatRelative(iso: string): string {
   if (!Number.isFinite(target)) return '—'
   const diff = Date.now() - target
   const mins = Math.round(diff / 60000)
-  if (mins < 60) return `${mins}m ago`
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
   const hours = Math.round(mins / 60)
   if (hours < 48) return `${hours}h ago`
   const days = Math.round(hours / 24)
@@ -329,27 +329,14 @@ async function confirmDelete(member: MemberEntry): Promise<void> {
 }
 
 .member-card__role {
-  padding: 0.18rem 0.55rem;
-  font-family: var(--font-mono);
   font-size: 0.6rem;
   font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  border-radius: 4px;
-  border: 1px solid;
   flex-shrink: 0;
 }
 
-.member-card__role--admin {
-  color: #fbbf24;
-  border-color: rgba(251, 191, 36, 0.4);
-  background: rgba(251, 191, 36, 0.08);
-}
+.member-card__role--admin { color: var(--fg); font-weight: 500; }
 
-.member-card__role--member {
-  color: rgba(245, 245, 246, 0.55);
-  border-color: rgba(245, 245, 246, 0.12);
-}
+.member-card__role--member { color: var(--fg-muted); }
 
 .member-card__stats {
   display: grid;
@@ -369,10 +356,8 @@ async function confirmDelete(member: MemberEntry): Promise<void> {
 }
 
 .member-card__stats dt {
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: rgba(245, 245, 246, 0.35);
 }
 
@@ -398,7 +383,7 @@ async function confirmDelete(member: MemberEntry): Promise<void> {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.35rem 1rem;
   margin: 0;
 }
 
@@ -459,24 +444,15 @@ async function confirmDelete(member: MemberEntry): Promise<void> {
 .member-card__self {
   font-size: 0.7rem;
   color: rgba(245, 245, 246, 0.35);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 
 .member-card__disabled {
   position: absolute;
   top: 0.75rem;
   right: 0.75rem;
-  padding: 0.18rem 0.55rem;
-  font-family: var(--font-mono);
   font-size: 0.58rem;
   font-weight: 500;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
   color: #f87171;
-  border: 1px solid rgba(248, 113, 113, 0.4);
-  background: rgba(20, 20, 22, 0.85);
-  border-radius: 4px;
 }
 
 .error {

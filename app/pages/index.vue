@@ -39,7 +39,7 @@ function search(): void {
   <div>
     <section class="hero">
       <div class="container hero__inner">
-        <h1 class="display hero__title">Resources<em>.</em></h1>
+        <h1 class="display hero__title">Resources</h1>
         <p class="lede hero__lede">
           Images, music, sound effects, video, code, templates, documents and fonts from Yannosay Productions.
           Free to download, licensed per resource.
@@ -50,14 +50,14 @@ function search(): void {
           <input id="home-search" v-model="query" type="search" class="search__input" placeholder="Search the library" autocomplete="off">
           <PillButton variant="filled" size="sm" type="submit">Search</PillButton>
         </form>
-        <p class="hero__count">{{ all.length }} {{ all.length === 1 ? 'resource' : 'resources' }} · {{ categories.filter(c => c.count > 0).length }} categories</p>
+        <p class="hero__count">{{ all.length }} {{ all.length === 1 ? 'resource' : 'resources' }} in {{ categories.filter(c => c.count > 0).length }} {{ categories.filter(c => c.count > 0).length === 1 ? 'category' : 'categories' }}</p>
       </div>
     </section>
 
-    <section class="section reveal">
+    <section class="section">
       <div class="container">
         <header class="section__head">
-          <h2 class="display display--section">Latest<em>.</em></h2>
+          <h2 class="display display--section">Latest</h2>
           <NuxtLink to="/browse" class="section__link">Browse everything &rarr;</NuxtLink>
         </header>
         <div v-if="latest.length" class="grid">
@@ -67,10 +67,10 @@ function search(): void {
       </div>
     </section>
 
-    <section class="section reveal">
+    <section class="section">
       <div class="container">
         <header class="section__head">
-          <h2 class="display display--section">By category<em>.</em></h2>
+          <h2 class="display display--section">By category</h2>
         </header>
         <ul class="rows" role="list">
           <li v-for="c in categories" :key="c.value">
