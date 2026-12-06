@@ -1,6 +1,7 @@
 import { isValidRole } from '#shared/user'
 import { requireAdminSession } from '../../../utils/auth/session'
 import { getUser, putUser } from '../../../utils/auth/users'
+import { recordAudit } from '../../../utils/audit'
 
 export default defineEventHandler(async (event) => {
   const session = await requireAdminSession(event)
@@ -37,5 +38,13 @@ export default defineEventHandler(async (event) => {
     updatedAt: new Date().toISOString()
   })
 
+  recordAudit(event, 'user.updated', {
+    actor: session.username,
+    target: username,
+    details: {
+      ...(nextRole !== target.role ? { role: [target.role, nextRole] } : {}),
+      ...(nextDisabled !== target.disabled ? { disabled: nextDisabled } : {})
+    }
+  })
   return { ok: true }
 })

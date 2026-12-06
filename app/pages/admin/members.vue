@@ -70,6 +70,14 @@
                 type="button"
                 class="member-card__action"
                 :disabled="busy"
+                @click="toggleRole(member)"
+              >
+                {{ member.role === 'admin' ? 'Make member' : 'Make admin' }}
+              </button>
+              <button
+                type="button"
+                class="member-card__action"
+                :disabled="busy"
                 @click="toggleDisabled(member)"
               >
                 {{ member.disabled ? 'Enable' : 'Disable' }}
@@ -169,9 +177,25 @@ async function toggleDisabled(member: MemberEntry): Promise<void> {
   }
 }
 
+async function toggleRole(member: MemberEntry): Promise<void> {
+  if (busy.value) return
+  const next = member.role === 'admin' ? 'member' : 'admin'
+  if (next === 'admin' && !window.confirm(`Give ${member.displayName} admin rights? Admins can edit and delete every resource and manage the team.`)) return
+  busy.value = true
+  errorMessage.value = ''
+  try {
+    await $fetch(`/api/admin/users/${member.username}`, { method: 'PATCH', body: { role: next } })
+    await refresh()
+  } catch {
+    errorMessage.value = 'Could not change that member’s role.'
+  } finally {
+    busy.value = false
+  }
+}
+
 async function confirmDelete(member: MemberEntry): Promise<void> {
   if (busy.value) return
-  const confirmed = window.confirm(`Remove ${member.username} from the team? Their resources stay on the site.`)
+  const confirmed = window.confirm(`Remove ${member.username} from the team? They are signed out immediately. Their resources stay on the site and can then only be edited by admins.`)
   if (!confirmed) return
   busy.value = true
   errorMessage.value = ''

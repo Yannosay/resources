@@ -124,6 +124,8 @@ const statusLabel = computed(() => {
 .card__icon {
   width: 2.75rem;
   height: 2.75rem;
+  display: grid;
+  place-items: center;
   opacity: 0.85;
 }
 

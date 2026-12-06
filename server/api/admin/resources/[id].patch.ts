@@ -7,6 +7,7 @@ import {
   validateLicense,
   validateMetadata
 } from '../../../utils/validation'
+import { recordAudit } from '../../../utils/audit'
 
 export default defineEventHandler(async (event) => {
   const session = await requireSession(event)
@@ -65,6 +66,20 @@ export default defineEventHandler(async (event) => {
   }
 
   await putResourceRecord(event, updated)
+
+  const changed = (['title', 'description', 'attribution', 'visibility', 'status', 'license'] as const)
+    .filter(k => existing[k] !== updated[k])
+  if (JSON.stringify(existing.tags) !== JSON.stringify(updated.tags)) changed.push('tags' as never)
+  if (JSON.stringify(existing.metadata) !== JSON.stringify(updated.metadata)) changed.push('metadata' as never)
+  recordAudit(event, 'resource.updated', {
+    actor: session.username,
+    target: slug,
+    details: {
+      changed,
+      ...(existing.visibility !== updated.visibility ? { visibility: [existing.visibility, updated.visibility] } : {}),
+      ...(existing.status !== updated.status ? { status: [existing.status, updated.status] } : {})
+    }
+  })
 
   return { ok: true }
 })

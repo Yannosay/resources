@@ -1,6 +1,8 @@
 <template>
   <svg
     class="category-icon"
+    :width="size"
+    :height="size"
     :viewBox="'0 0 24 24'"
     fill="none"
     :stroke="color"
@@ -96,8 +98,7 @@ const color = computed(() => CATEGORY_COLORS[props.category] ?? CATEGORY_COLORS.
 
 <style scoped>
 .category-icon {
-  width: 100%;
-  height: 100%;
   display: block;
+  flex-shrink: 0;
 }
 </style>

@@ -46,6 +46,22 @@
       <section class="resource-table">
         <header class="resource-table__header">
           <h2 class="resource-table__title">Resources</h2>
+          <div class="resource-table__tools">
+            <input v-model="query" type="search" class="resource-table__search" placeholder="Search title, slug, owner, tag…" aria-label="Search resources">
+            <select v-model="visibilityFilter" class="resource-table__select" aria-label="Visibility">
+              <option value="all">All visibilities</option>
+              <option value="general">Public</option>
+              <option value="intern">Internal</option>
+              <option value="closed">Closed</option>
+            </select>
+            <select v-model="sort" class="resource-table__select" aria-label="Sort">
+              <option value="updated">Recently updated</option>
+              <option value="uploaded">Recently uploaded</option>
+              <option value="downloads">Most downloaded</option>
+              <option value="size">Largest</option>
+              <option value="title">Title A–Z</option>
+            </select>
+          </div>
           <div class="resource-table__filter" role="tablist" aria-label="Status filter">
             <button
               v-for="filter in statusFilters"
@@ -92,19 +108,18 @@
                     {{ item.ownerDisplayName }}
                   </NuxtLink>
                 </td>
-                <td>{{ item.category }}</td>
+                <td>{{ CATEGORY_DEFS[item.category]?.label ?? item.category }}</td>
                 <td>
-                  <span :class="['badge', `badge--vis-${item.visibility}`]">{{ item.visibility }}</span>
+                  <span :class="['badge', `badge--vis-${item.visibility}`]">{{ VISIBILITY_LABELS[item.visibility] }}</span>
                 </td>
                 <td>
-                  <span :class="['badge', `badge--status-${item.status}`]">{{ item.status }}</span>
+                  <span :class="['badge', `badge--status-${item.status}`]">{{ STATUS_LABELS[item.status] }}</span>
                 </td>
                 <td class="resource-table__cell-num">{{ formatBytes(item.size) }}</td>
                 <td class="resource-table__cell-num">{{ item.downloads }}</td>
                 <td class="resource-table__cell-actions">
-                  <NuxtLink :to="`/admin/resource/${item.slug}`" class="resource-table__action">
-                    Edit
-                  </NuxtLink>
+                  <NuxtLink :to="`/admin/resource/${item.slug}`" class="resource-table__action">Edit</NuxtLink>
+                  <NuxtLink :to="`/resource/${item.slug}`" class="resource-table__action">View</NuxtLink>
                 </td>
               </tr>
             </tbody>
@@ -118,6 +133,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ResourceCategory, ResourceStatus, ResourceVisibility } from '~~/shared/resource'
+import { CATEGORY_DEFS } from '~~/shared/resource'
+import { STATUS_LABELS, VISIBILITY_LABELS } from '~/utils/format'
 
 definePageMeta({
   layout: 'admin',
@@ -140,6 +157,9 @@ interface AdminResource {
   ownerUsername: string
   ownerDisplayName: string
   canEdit: boolean
+  tags?: string[]
+  uploadedAt: string
+  updatedAt: string
 }
 
 type StatusFilter = 'all' | ResourceStatus
@@ -161,16 +181,33 @@ const { data: resourceData, pending, error } = await useFetch<{ resources: Admin
 
 const resources = computed<AdminResource[]>(() => resourceData.value?.resources ?? [])
 
+const query = ref('')
+const visibilityFilter = ref<'all' | ResourceVisibility>('all')
+const sort = ref<'updated' | 'uploaded' | 'downloads' | 'size' | 'title'>('updated')
+
 const filtered = computed(() => {
-  if (status.value === 'all') return resources.value
-  return resources.value.filter(r => r.status === status.value)
+  const q = query.value.trim().toLowerCase()
+  const list = resources.value.filter((r) => {
+    if (status.value !== 'all' && r.status !== status.value) return false
+    if (visibilityFilter.value !== 'all' && r.visibility !== visibilityFilter.value) return false
+    if (q && ![r.title, r.slug, r.ownerUsername, r.ownerDisplayName, ...(r.tags ?? [])].join(' ').toLowerCase().includes(q)) return false
+    return true
+  })
+  const by = sort.value
+  return [...list].sort((a, b) => {
+    if (by === 'title') return a.title.localeCompare(b.title)
+    if (by === 'downloads') return b.downloads - a.downloads
+    if (by === 'size') return b.size - a.size
+    if (by === 'uploaded') return a.uploadedAt < b.uploadedAt ? 1 : -1
+    return a.updatedAt < b.updatedAt ? 1 : -1
+  })
 })
 
 const emptyMessage = computed(() => {
   if (resources.value.length === 0) {
     return isAdmin.value ? 'Nothing uploaded yet. Click Upload resource to begin.' : 'You have not uploaded anything yet.'
   }
-  return `No ${status.value} resources.`
+  return 'No resources match these filters.'
 })
 
 const stats = computed(() => {
@@ -315,6 +352,32 @@ function formatBytes(bytes: number): string {
   border-bottom: 1px solid rgba(245, 245, 246, 0.08);
 }
 
+.resource-table__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: 100%;
+  order: 3;
+}
+
+.resource-table__search {
+  flex: 1 1 14rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.78rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.resource-table__select {
+  padding: 0.5rem 0.6rem;
+  font-size: 0.75rem;
+  color: var(--fg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
 .resource-table__title {
   font-family: var(--font-sans);
   font-weight: 600;
@@ -382,6 +445,7 @@ function formatBytes(bytes: number): string {
 .resource-table__table tbody tr:hover { background: rgba(245, 245, 246, 0.02); }
 
 .resource-table__cell-title {
+  min-width: 12rem;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
@@ -427,6 +491,7 @@ function formatBytes(bytes: number): string {
   text-decoration: none;
   font-size: 0.78rem;
   transition: color 0.15s;
+  margin-left: 0.75rem;
 }
 
 .resource-table__action:hover { color: #f5f5f6; }

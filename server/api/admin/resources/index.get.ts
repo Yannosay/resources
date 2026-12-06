@@ -33,6 +33,7 @@ export default defineEventHandler(async (event) => {
       uploadedAt: record.uploadedAt,
       updatedAt: record.updatedAt,
       publishedAt: record.publishedAt,
+      tags: record.tags,
       canEdit: session.role === 'admin' || record.ownerUsername === session.username
     }))
   }

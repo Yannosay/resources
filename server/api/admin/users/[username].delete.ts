@@ -1,6 +1,7 @@
 import { requireAdminSession } from '../../../utils/auth/session'
 import { deleteUser, getUser } from '../../../utils/auth/users'
 import { getStorage } from '../../../utils/storage'
+import { recordAudit } from '../../../utils/audit'
 
 export default defineEventHandler(async (event) => {
   const session = await requireAdminSession(event)
@@ -20,5 +21,6 @@ export default defineEventHandler(async (event) => {
   for (const key of [user.avatarKey, user.bannerKey]) {
     if (key) await storage.delete(key).catch(() => undefined)
   }
+  recordAudit(event, 'user.deleted', { actor: session.username, target: username, details: { role: user.role } })
   return { ok: true }
 })

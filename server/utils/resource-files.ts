@@ -99,6 +99,7 @@ export async function writeManifest(event: H3Event, manifest: ResourceManifest):
   const storage = getStorage(event)
   const bytes = new TextEncoder().encode(JSON.stringify(manifest))
   await storage.put(manifestKeyFor(manifest.slug), bytes, 'application/json')
+  ;(event.context.manifests as Map<string, ResourceManifest | null> | undefined)?.set(manifest.slug, manifest)
 }
 
 export async function deleteResourceAssets(event: H3Event, slug: string, record?: { storageKey?: string }): Promise<void> {

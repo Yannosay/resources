@@ -1,6 +1,7 @@
 import { getResourceRecord } from '../../../utils/resource-store'
 import { getUser } from '../../../utils/auth/users'
 import { requireSession } from '../../../utils/auth/session'
+import { coverUrl, resolveFiles, toPublicFile } from '../../../utils/resource-files'
 
 export default defineEventHandler(async (event) => {
   const session = await requireSession(event)
@@ -30,9 +31,30 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+  const files = (await resolveFiles(event, record)).map(f => toPublicFile(slug, f))
+  setHeader(event, 'Cache-Control', 'private, no-store')
+
   return {
-    ...record,
+    slug: record.slug,
+    title: record.title,
+    description: record.description,
+    category: record.category,
+    visibility: record.visibility,
+    status: record.status,
+    license: record.license,
+    tags: record.tags,
+    attribution: record.attribution,
+    metadata: record.metadata,
+    size: record.size,
+    fileCount: files.length,
+    downloads: record.downloads,
+    ownerUsername: record.ownerUsername,
     ownerDisplayName,
-    ownerHasAvatar
+    ownerHasAvatar,
+    uploadedAt: record.uploadedAt,
+    updatedAt: record.updatedAt,
+    publishedAt: record.publishedAt,
+    files,
+    coverUrl: coverUrl(record)
   }
 })

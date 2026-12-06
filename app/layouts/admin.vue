@@ -15,11 +15,26 @@
           <span class="admin-header__label">Team</span>
         </NuxtLink>
 
-        <nav class="admin-header__nav" aria-label="Admin navigation">
+        <button
+          type="button"
+          class="admin-header__toggle"
+          :aria-expanded="menuOpen"
+          aria-controls="admin-nav"
+          @click="menuOpen = !menuOpen"
+        >
+          <span class="visually-hidden">{{ menuOpen ? 'Close menu' : 'Open menu' }}</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <path v-if="!menuOpen" d="M4 7h16M4 12h16M4 17h16" />
+            <path v-else d="M6 6l12 12M18 6 6 18" />
+          </svg>
+        </button>
+
+        <nav id="admin-nav" class="admin-header__nav" :class="{ 'admin-header__nav--open': menuOpen }" aria-label="Admin navigation">
           <NuxtLink to="/admin" class="admin-header__link" active-class="admin-header__link--active" exact-active-class="admin-header__link--active">Dashboard</NuxtLink>
           <NuxtLink to="/admin/upload" class="admin-header__link" active-class="admin-header__link--active">Upload</NuxtLink>
           <NuxtLink to="/admin/members" class="admin-header__link" active-class="admin-header__link--active">Members</NuxtLink>
           <NuxtLink v-if="isAdmin" to="/admin/invites" class="admin-header__link" active-class="admin-header__link--active">Invites</NuxtLink>
+          <NuxtLink v-if="isAdmin" to="/admin/audit" class="admin-header__link" active-class="admin-header__link--active">Audit log</NuxtLink>
           <NuxtLink to="/admin/settings" class="admin-header__link" active-class="admin-header__link--active">Profile</NuxtLink>
           <NuxtLink to="/" class="admin-header__link">Site</NuxtLink>
           <button type="button" class="admin-header__logout" :disabled="loggingOut" @click="logout">
@@ -35,10 +50,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 const { isAdmin, refresh } = useTeamSession()
 const loggingOut = ref(false)
+const menuOpen = ref(false)
+const route = useRoute()
+watch(() => route.fullPath, () => { menuOpen.value = false })
 
 async function logout(): Promise<void> {
   if (loggingOut.value) return
@@ -117,6 +135,20 @@ async function logout(): Promise<void> {
   color: rgba(245, 245, 246, 0.55);
 }
 
+.admin-header__toggle {
+  display: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: #f5f5f6;
+  background: transparent;
+  border: 1px solid rgba(245, 245, 246, 0.15);
+  border-radius: 6px;
+  cursor: pointer;
+
+  @media (max-width: 900px) { display: grid; }
+}
+
 .admin-header__nav {
   display: flex;
   align-items: center;
@@ -125,6 +157,28 @@ async function logout(): Promise<void> {
 
   @media (min-width: 768px) {
     gap: 1.5rem;
+  }
+
+  @media (max-width: 900px) {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0.5rem 1.5rem 1rem;
+    background: rgba(10, 10, 11, 0.98);
+    border-bottom: 1px solid rgba(245, 245, 246, 0.08);
+
+    &--open { display: flex; }
+
+    > * {
+      padding: 0.75rem 0;
+      text-align: left;
+      border-bottom: 1px solid rgba(245, 245, 246, 0.06);
+    }
   }
 }
 
