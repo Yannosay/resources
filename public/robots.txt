@@ -1,6 +1,5 @@
 User-agent: *
 Allow: /
 Disallow: /admin
-Disallow: /api/admin
-
-Sitemap: https://resources.yannosay.com/sitemap.xml
+Disallow: /api/
+Disallow: /d/

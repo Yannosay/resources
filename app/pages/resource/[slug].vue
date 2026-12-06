@@ -1,569 +1,493 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { CATEGORY_DEFS } from '~~/shared/resource'
-import type { ResourceCategory, ResourceVisibility, ResourceStatus } from '~~/shared/resource'
-import ResourcePreview from '~/components/resource/ResourcePreview.vue'
-
-interface FullResource {
-  slug: string
-  title: string
-  description: string
-  category: ResourceCategory
-  visibility: ResourceVisibility
-  status: ResourceStatus
-  license: string
-  tags: string[]
-  attribution: string
-  metadata: Record<string, string | number>
-  size: number
-  mimeType: string
-  extension: string
-  downloads: number
-  ownerUsername: string
-  ownerDisplayName: string
-  ownerHasAvatar?: boolean
-  uploadedAt: string
-  updatedAt: string
-  publishedAt: string
-  fileCount: number
-  uploadKind: string
-  coverKey: string | null
-}
+import type { PublicResourceDetail } from '~~/shared/resource'
+import ResourceViewer from '~/components/viewer/ResourceViewer.vue'
+import CategoryIcon from '~/components/ui/CategoryIcon.vue'
+import { STATUS_LABELS, VISIBILITY_LABELS, formatBytes, formatCount, formatDate } from '~/utils/format'
 
 const route = useRoute()
+const config = useRuntimeConfig()
 const slug = computed(() => String(route.params.slug ?? ''))
 
-const { data: session } = await useFetch<{ authenticated: boolean; user?: { username: string; role: string } }>(
-  '/api/auth/session',
-  { key: 'resource-session', default: () => ({ authenticated: false }) }
-)
-
-const { data: resource, error } = await useFetch<FullResource>(() => `/api/public/resources/${slug.value}`, {
+const { data: resource, error } = await useFetch<PublicResourceDetail>(() => `/api/public/resources/${slug.value}`, {
   key: () => `resource-${slug.value}`
 })
 
-if (error.value) {
-  throw createError({ statusCode: 404, statusMessage: 'Resource not found' })
+if (error.value || !resource.value) {
+  throw createError({ statusCode: 404, statusMessage: 'Resource not found', fatal: true })
 }
 
-useHead(() => ({ title: `${resource.value?.title ?? 'Resource'} :: Yannosay Resources` }))
+const r = computed(() => resource.value!)
+const selected = ref(r.value.files[0]?.index ?? 0)
+watch(slug, () => { selected.value = r.value.files[0]?.index ?? 0 })
 
-const authenticated = computed(() => Boolean(session.value?.authenticated))
-const isAdmin = computed(() => session.value?.user?.role === 'admin')
-const currentUsername = computed(() => session.value?.user?.username ?? null)
-const isOwner = computed(() => Boolean(resource.value) && resource.value!.ownerUsername === currentUsername.value)
-const isMember = computed(() => authenticated.value)
-const canManageClosed = computed(() => isOwner.value || isAdmin.value)
+const currentFile = computed(() => r.value.files.find(f => f.index === selected.value) ?? r.value.files[0])
+const categoryDef = computed(() => CATEGORY_DEFS[r.value.category])
+const siteUrl = String(config.public.siteUrl).replace(/\/+$/, '')
 
-const visibility = computed<ResourceVisibility>(() => resource.value?.visibility ?? 'general')
+/** Absolute, stable URL of the file being viewed. This is the link to embed elsewhere. */
+const directUrl = computed(() => (currentFile.value ? `${siteUrl}${currentFile.value.url}` : ''))
+const showDirectUrl = computed(() => r.value.viewer.canDownload && r.value.visibility !== 'closed' && r.value.status === 'published')
+const isMultiFile = computed(() => r.value.files.length > 1)
 
-const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download`)
-const inlineUrl = computed(() => `/api/public/resources/${slug.value}/download?file=0&inline=1`)
-const textPreviewUrl = computed(() => `/api/public/resources/${slug.value}/text`)
-
-const absoluteAssetUrl = computed(() => {
-  const target = resource.value && resource.value.fileCount > 1
-    ? `/api/public/resources/${slug.value}/download`
-    : `/api/public/resources/${slug.value}/download?file=0&inline=1`
-  if (typeof window === 'undefined') return target
-  return new URL(target, window.location.origin).toString()
+const metadataEntries = computed(() => {
+  const labels = new Map(categoryDef.value.fields.map(f => [f.key, f.label]))
+  const options = new Map(categoryDef.value.fields.flatMap(f => (f.options ?? []).map(o => [`${f.key}:${o.value}`, o.label])))
+  return Object.entries(r.value.metadata ?? {})
+    .filter(([key, v]) => key !== 'altText' && key !== 'sampleText' && v != null && String(v).length > 0)
+    .map(([key, v]) => ({ key, label: labels.get(key) ?? key, value: options.get(`${key}:${v}`) ?? String(v) }))
 })
 
-const canDownload = computed(() => {
-  if (visibility.value === 'general') return true
-  if (visibility.value === 'intern') return false
-  if (visibility.value === 'closed') return isMember.value && canManageClosed.value
-  return false
-})
-
-const canCopyAssetLink = computed(() => {
-  if (visibility.value === 'general') return true
-  if (visibility.value === 'intern') return true
-  if (visibility.value === 'closed') return isMember.value
-  return false
-})
-
-const canOpenAsset = computed(() => {
-  if (visibility.value === 'general') return true
-  if (visibility.value === 'intern') return true
-  if (visibility.value === 'closed') return isMember.value
-  return false
-})
-
-const copied = ref(false)
-
-async function copyAssetLink(): Promise<void> {
+const copied = ref<'url' | 'html' | null>(null)
+async function copy(kind: 'url' | 'html'): Promise<void> {
+  const file = currentFile.value
+  if (!file) return
+  let text = directUrl.value
+  if (kind === 'html') {
+    if (file.kind === 'image') text = `<img src="${directUrl.value}" alt="${r.value.title.replace(/"/g, '&quot;')}">`
+    else if (file.kind === 'audio') text = `<audio src="${directUrl.value}" controls></audio>`
+    else if (file.kind === 'video') text = `<video src="${directUrl.value}" controls playsinline></video>`
+    else text = `<a href="${directUrl.value}">${file.name}</a>`
+  }
   try {
-    await navigator.clipboard.writeText(absoluteAssetUrl.value)
-    copied.value = true
-    setTimeout(() => { copied.value = false }, 1800)
-  } catch (err) {
-    console.error('[resource] copy failed:', err)
+    await navigator.clipboard.writeText(text)
+    copied.value = kind
+    setTimeout(() => { copied.value = null }, 1800)
+  } catch {
+    copied.value = null
   }
 }
 
 const avatarFailed = ref(false)
+const ownerInitial = computed(() => (r.value.ownerDisplayName || r.value.ownerUsername || '?').charAt(0).toUpperCase())
 
-function onAvatarError(): void {
-  avatarFailed.value = true
-}
-
-const hasOwner = computed(() => Boolean(resource.value?.ownerUsername))
-
-const avatarUrl = computed(() => {
-  if (!resource.value?.ownerUsername) return ''
-  return `/api/public/users/${resource.value.ownerUsername}/avatar`
+useHead(() => ({ title: r.value.title }))
+useSeoMeta({
+  description: () => r.value.description.slice(0, 160) || `${categoryDef.value.label} resource from Yannosay Productions.`,
+  ogTitle: () => r.value.title,
+  ogDescription: () => r.value.description.slice(0, 160),
+  ogImage: () => (r.value.visibility === 'general' && r.value.thumbnailUrl ? `${siteUrl}${r.value.thumbnailUrl}` : undefined),
+  robots: () => (r.value.visibility === 'general' && r.value.status === 'published' ? 'index, follow' : 'noindex, nofollow')
 })
-
-const previewPayload = computed(() => {
-  if (!resource.value) return null
-  return {
-    slug: resource.value.slug,
-    title: resource.value.title,
-    category: resource.value.category,
-    mimeType: resource.value.mimeType,
-    extension: resource.value.extension,
-    previewUrl: null,
-    inlineUrl: inlineUrl.value,
-    textPreviewUrl: textPreviewUrl.value,
-    primaryIndex: 0
-  }
-})
-
-const categoryLabel = computed(() => {
-  const def = CATEGORY_DEFS[resource.value?.category ?? 'other']
-  return def?.label ?? resource.value?.category ?? 'Other'
-})
-
-const metadataEntries = computed(() => {
-  if (!resource.value) return [] as Array<{ key: string; label: string; value: string }>
-  const def = CATEGORY_DEFS[resource.value.category]
-  const labels = new Map<string, string>()
-  for (const f of def.fields) labels.set(f.key, f.label)
-  return Object.entries(resource.value.metadata ?? {})
-    .filter(([_, v]) => v != null && String(v).length > 0)
-    .map(([k, v]) => ({ key: k, label: labels.get(k) ?? k, value: String(v) }))
-})
-
-function formatBytes(n: number): string {
-  if (!n || n <= 0) return '0 B'
-  if (n < 1024) return `${n} B`
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`
-}
-
-function formatDate(iso: string): string {
-  if (!iso) return ''
-  try { return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) }
-  catch { return iso }
-}
-
-const visibilityLabel = computed(() => {
-  if (visibility.value === 'intern') return 'Intern'
-  if (visibility.value === 'closed') return 'Closed'
-  return 'Public'
-})
-
-const ownerInitial = computed(() => {
-  const name = resource.value?.ownerDisplayName || resource.value?.ownerUsername || '?'
-  return name.charAt(0).toUpperCase()
-})
+useHead({ link: [{ rel: 'canonical', href: `${siteUrl}/resource/${slug.value}` }] })
 </script>
 
 <template>
-  <div v-if="resource" class="resource">
-    <div class="resource__main">
-      <ResourcePreview v-if="previewPayload" :resource="previewPayload" />
+  <div class="page">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <NuxtLink to="/browse">Browse</NuxtLink>
+      <span aria-hidden="true">/</span>
+      <NuxtLink :to="`/browse/${r.category}`">{{ categoryDef.label }}</NuxtLink>
+    </nav>
 
-      <section class="resource__info">
-        <div class="resource__title-row">
-          <h1 class="resource__title">{{ resource.title }}</h1>
-          <span class="resource__visibility" :class="`resource__visibility--${visibility}`">
-            {{ visibilityLabel }}
+    <header class="head">
+      <div class="head__icon" aria-hidden="true">
+        <CategoryIcon :category="r.category" :size="22" />
+      </div>
+      <div class="head__text">
+        <h1 class="head__title">{{ r.title }}</h1>
+        <div class="head__badges">
+          <span class="badge" :class="`badge--${r.visibility}`">{{ VISIBILITY_LABELS[r.visibility] }}</span>
+          <span v-if="r.status !== 'published'" class="badge badge--status">{{ STATUS_LABELS[r.status] }}</span>
+          <span class="head__facts">
+            {{ formatBytes(r.size) }}
+            <template v-if="isMultiFile"> · {{ r.fileCount }} files</template>
+            · {{ formatCount(r.downloads) }} {{ r.downloads === 1 ? 'download' : 'downloads' }}
           </span>
         </div>
+      </div>
+    </header>
 
-        <div v-if="hasOwner" class="publisher">
-          <NuxtLink :to="`/u/${resource.ownerUsername}`" class="publisher__link">
-            <span class="publisher__avatar-wrap">
-              <img
-                v-if="!avatarFailed"
-                :src="avatarUrl"
-                :alt="resource.ownerDisplayName || resource.ownerUsername"
-                class="publisher__avatar"
-                @error="onAvatarError"
-              >
-              <span v-else class="publisher__avatar publisher__avatar--fallback">
-                {{ ownerInitial }}
-              </span>
-            </span>
-            <span class="publisher__meta">
-              <span class="publisher__name">{{ resource.ownerDisplayName || resource.ownerUsername }}</span>
-              <span class="publisher__handle">@{{ resource.ownerUsername }}</span>
-            </span>
-          </NuxtLink>
+    <div v-if="r.visibility === 'intern'" class="callout callout--intern" role="note">
+      <strong>Internal resource.</strong> This page is only visible to team members. The file itself is public at its
+      direct URL so company sites can embed it, so don't put confidential material here.
+    </div>
+    <div v-else-if="r.visibility === 'closed'" class="callout callout--closed" role="note">
+      <strong>Closed resource.</strong> Only the owner and admins can see this page and its files.
+    </div>
 
-          <span v-if="resource.publishedAt" class="publisher__date">
-            Published {{ formatDate(resource.publishedAt) }}
-          </span>
-        </div>
+    <ResourceViewer v-model:selected="selected" :resource="r" class="viewer" />
 
-        <p v-if="resource.description" class="resource__description">{{ resource.description }}</p>
+    <div class="layout">
+      <main class="main">
+        <section v-if="r.description" class="section">
+          <h2 class="section__title">About</h2>
+          <p class="description">{{ r.description }}</p>
+        </section>
 
-        <div class="resource__actions">
-          <a v-if="canDownload" :href="downloadUrl" class="action action--primary" download>
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3v12" />
-              <path d="m7 10 5 5 5-5" />
-              <path d="M5 21h14" />
-            </svg>
-            {{ resource.fileCount > 1 ? 'Download archive' : 'Download' }}
-          </a>
-
-          <button v-if="canCopyAssetLink" type="button" class="action action--primary" @click="copyAssetLink">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="9" width="13" height="13" rx="2" />
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-            </svg>
-            {{ copied ? 'Copied asset URL' : 'Copy asset URL' }}
-          </button>
-
-          <a v-if="canOpenAsset" :href="inlineUrl" target="_blank" rel="noopener" class="action action--ghost">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-              <path d="M15 3h6v6M10 14 21 3" />
-            </svg>
-            Open asset
-          </a>
-        </div>
-
-        <div v-if="visibility === 'intern'" class="resource__notice resource__notice--intern">
-          Internal asset. It is served at a stable direct URL for team use. Use <strong>Copy asset URL</strong> to embed it in your project.
-        </div>
-        <div v-else-if="visibility === 'closed' && !isMember" class="resource__notice resource__notice--closed">
-          This asset is restricted to team members.
-        </div>
-      </section>
-
-      <section class="resource__details">
-        <h2 class="resource__details-title">Details</h2>
-
-        <dl class="detail-list">
-          <div class="detail-list__row">
-            <dt>Category</dt>
-            <dd>{{ categoryLabel }}</dd>
-          </div>
-          <div v-if="resource.license" class="detail-list__row">
-            <dt>License</dt>
-            <dd>{{ resource.license }}</dd>
-          </div>
-          <div class="detail-list__row">
-            <dt>Size</dt>
-            <dd>{{ formatBytes(resource.size) }}</dd>
-          </div>
-          <div class="detail-list__row">
-            <dt>Downloads</dt>
-            <dd>
-              <span class="detail-list__downloads">
-                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M12 3v12" />
-                  <path d="m7 10 5 5 5-5" />
-                  <path d="M5 21h14" />
-                </svg>
-                {{ resource.downloads }}
-              </span>
-            </dd>
-          </div>
-          <div v-if="resource.attribution" class="detail-list__row">
-            <dt>Attribution</dt>
-            <dd>{{ resource.attribution }}</dd>
-          </div>
-        </dl>
-
-        <template v-if="metadataEntries.length > 0">
-          <h3 class="resource__subhead">Metadata</h3>
-          <dl class="detail-list">
-            <div v-for="entry in metadataEntries" :key="entry.key" class="detail-list__row">
+        <section v-if="metadataEntries.length || r.attribution" class="section">
+          <h2 class="section__title">Details</h2>
+          <dl class="facts">
+            <div v-for="entry in metadataEntries" :key="entry.key" class="facts__row">
               <dt>{{ entry.label }}</dt>
               <dd>{{ entry.value }}</dd>
             </div>
+            <div v-if="r.attribution" class="facts__row">
+              <dt>Attribution</dt>
+              <dd class="facts__pre">{{ r.attribution }}</dd>
+            </div>
           </dl>
-        </template>
+        </section>
 
-        <div v-if="resource.tags && resource.tags.length > 0" class="resource__tags">
-          <span v-for="tag in resource.tags" :key="tag" class="tag">{{ tag }}</span>
+        <section v-if="r.tags.length" class="section">
+          <h2 class="section__title">Tags</h2>
+          <ul class="tags">
+            <li v-for="tag in r.tags" :key="tag" class="tag">{{ tag }}</li>
+          </ul>
+        </section>
+      </main>
+
+      <aside class="side">
+        <div class="panel">
+          <a v-if="r.viewer.canDownload" :href="r.downloadUrl" class="btn btn--primary" download>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />
+            </svg>
+            {{ isMultiFile ? `Download all (.zip)` : 'Download' }}
+          </a>
+          <a v-if="r.viewer.canDownload && isMultiFile && currentFile" :href="currentFile.downloadUrl" class="btn btn--ghost" download>
+            Download {{ currentFile.name }}
+          </a>
+          <NuxtLink v-if="r.viewer.canEdit" :to="`/admin/resource/${r.slug}`" class="btn btn--ghost">Edit resource</NuxtLink>
+
+          <dl class="facts facts--compact">
+            <div class="facts__row"><dt>License</dt><dd>{{ r.license }}</dd></div>
+            <div class="facts__row"><dt>Category</dt><dd>{{ categoryDef.label }}</dd></div>
+            <div v-if="r.publishedAt" class="facts__row"><dt>Published</dt><dd>{{ formatDate(r.publishedAt) }}</dd></div>
+            <div v-if="r.updatedAt !== r.uploadedAt" class="facts__row"><dt>Updated</dt><dd>{{ formatDate(r.updatedAt) }}</dd></div>
+          </dl>
         </div>
-      </section>
+
+        <div v-if="showDirectUrl && currentFile" class="panel">
+          <h2 class="panel__title">Direct URL</h2>
+          <p class="panel__hint">Stable link to <span class="mono">{{ currentFile.name }}</span>. Use it to embed or fetch the file from other sites.</p>
+          <label class="url">
+            <span class="visually-hidden">Direct URL</span>
+            <input :value="directUrl" readonly @focus="($event.target as HTMLInputElement).select()">
+          </label>
+          <div class="panel__row">
+            <button type="button" class="btn btn--ghost btn--sm" @click="copy('url')">{{ copied === 'url' ? 'Copied' : 'Copy URL' }}</button>
+            <button type="button" class="btn btn--ghost btn--sm" @click="copy('html')">{{ copied === 'html' ? 'Copied' : 'Copy HTML' }}</button>
+            <a :href="currentFile.url" target="_blank" rel="noopener" class="btn btn--ghost btn--sm">Open</a>
+          </div>
+        </div>
+
+        <NuxtLink v-if="r.ownerUsername" :to="`/u/${r.ownerUsername}`" class="panel owner">
+          <span class="owner__avatar">
+            <img
+              v-if="r.ownerHasAvatar && !avatarFailed"
+              :src="`/api/public/users/${r.ownerUsername}/avatar`"
+              alt=""
+              @error="avatarFailed = true"
+            >
+            <span v-else>{{ ownerInitial }}</span>
+          </span>
+          <span class="owner__text">
+            <span class="owner__label">Published by</span>
+            <span class="owner__name">{{ r.ownerDisplayName }}</span>
+            <span class="owner__handle">@{{ r.ownerUsername }}</span>
+          </span>
+        </NuxtLink>
+      </aside>
     </div>
   </div>
 </template>
 
 <style scoped lang="scss">
-.resource {
-  max-width: 1200px;
+.page {
+  max-width: 78rem;
   margin: 0 auto;
-  padding: 2.5rem 1.5rem 6rem;
+  padding: 2rem 1.5rem 6rem;
+
+  @media (min-width: 768px) { padding: 2.5rem 2rem 6rem; }
 }
 
-.resource__main {
+.crumbs {
   display: flex;
-  flex-direction: column;
-  gap: 32px;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  color: var(--fg-dim);
+  margin-bottom: 1.25rem;
+
+  a { color: var(--fg-muted); transition: color 0.15s; }
+  a:hover { color: var(--fg); }
 }
 
-.resource__title-row {
+.head {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.head__icon {
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0.6rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.head__text { min-width: 0; }
+
+.head__title {
+  font-size: clamp(1.4rem, 3.2vw, 2.1rem);
+  overflow-wrap: anywhere;
+}
+
+.head__badges {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
 }
 
-.resource__title {
-  margin: 0;
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+.head__facts {
+  font-size: 0.72rem;
+  color: var(--fg-muted);
 }
 
-.resource__visibility {
-  font-size: 11px;
-  font-weight: 600;
+.badge {
+  padding: 0.15rem 0.55rem;
+  font-size: 0.62rem;
+  font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  padding: 3px 10px;
+  border: 1px solid currentColor;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--color-fg-muted, #a3a3a3);
 
-  &--general { color: #4ade80; }
-  &--intern { color: #fbbf24; }
-  &--closed { color: #f87171; }
+  &--general { color: var(--success); }
+  &--intern { color: var(--warning); }
+  &--closed { color: var(--danger); }
+  &--status { color: var(--fg-muted); }
 }
 
-.publisher {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 16px;
-  padding: 10px 14px;
-  background: var(--color-surface, #141414);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 12px;
-  flex-wrap: wrap;
-}
+.callout {
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1rem;
+  font-size: 0.78rem;
+  line-height: 1.6;
+  border-radius: var(--radius);
+  border: 1px solid;
 
-.publisher__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  text-decoration: none;
-  color: inherit;
-  padding: 4px 8px 4px 4px;
-  border-radius: 10px;
-  transition: background 120ms;
-
-  &:hover { background: rgba(255, 255, 255, 0.04); }
-  &:hover .publisher__name { color: var(--color-accent, #8b5cf6); }
-}
-
-.publisher__avatar-wrap {
-  position: relative;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: var(--color-surface-2, #1a1a1a);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.publisher__avatar {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.publisher__avatar--fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--color-accent, #8b5cf6);
-  background: rgba(139, 92, 246, 0.12);
-}
-
-.publisher__meta {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
-.publisher__name {
-  font-size: 14px;
-  font-weight: 500;
-  transition: color 100ms;
-}
-
-.publisher__handle {
-  font-size: 11px;
-  color: var(--color-fg-muted, #a3a3a3);
-  font-family: var(--font-mono, monospace);
-}
-
-.publisher__date {
-  font-size: 12px;
-  color: var(--color-fg-muted, #a3a3a3);
-}
-
-.resource__description {
-  margin: 16px 0 0;
-  font-size: 15px;
-  line-height: 1.65;
-  color: var(--color-fg-muted, #a3a3a3);
-  max-width: 72ch;
-}
-
-.resource__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 24px;
-}
-
-.action {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 18px;
-  border-radius: 10px;
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: none;
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: background 120ms, border-color 120ms;
-
-  &--primary {
-    background: var(--color-accent, #8b5cf6);
-    color: white;
-
-    &:hover { background: var(--color-accent-hover, #a855f7); }
-  }
-
-  &--ghost {
-    background: transparent;
-    color: var(--color-fg, #e5e7eb);
-    border-color: var(--color-border, #262626);
-
-    &:hover { border-color: var(--color-border-strong, #404040); }
-  }
-}
-
-.resource__notice {
-  margin-top: 20px;
-  padding: 12px 16px;
-  border-radius: 10px;
-  font-size: 13px;
-  line-height: 1.55;
+  strong { font-weight: 600; }
 
   &--intern {
-    background: rgba(251, 191, 36, 0.08);
-    border: 1px solid rgba(251, 191, 36, 0.25);
-    color: #fcd34d;
-
-    strong {
-      color: #fde68a;
-      font-weight: 600;
-    }
+    color: #fde68a;
+    background: rgba(251, 191, 36, 0.06);
+    border-color: rgba(251, 191, 36, 0.25);
   }
 
   &--closed {
-    background: rgba(248, 113, 113, 0.08);
-    border: 1px solid rgba(248, 113, 113, 0.25);
-    color: #fca5a5;
+    color: #fecaca;
+    background: rgba(248, 113, 113, 0.06);
+    border-color: rgba(248, 113, 113, 0.25);
   }
 }
 
-.resource__details {
-  padding: 28px;
-  background: var(--color-surface, #141414);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 12px;
+.viewer { margin-bottom: 2.5rem; }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: 2.5rem;
+  align-items: start;
+
+  @media (max-width: 960px) {
+    grid-template-columns: 1fr;
+  }
 }
 
-.resource__details-title {
-  margin: 0 0 20px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-fg-muted, #a3a3a3);
-}
-
-.resource__subhead {
-  margin: 28px 0 12px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-fg-muted, #a3a3a3);
-}
-
-.detail-list {
-  margin: 0;
+.main {
   display: flex;
   flex-direction: column;
+  gap: 2.25rem;
+  min-width: 0;
+
+  @media (max-width: 960px) { order: 2; }
 }
 
-.detail-list__row {
+.section__title,
+.panel__title {
+  margin-bottom: 0.85rem;
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-dim);
+}
+
+.description {
+  max-width: 68ch;
+  white-space: pre-line;
+  font-size: 0.88rem;
+  line-height: 1.8;
+  color: rgba(245, 245, 246, 0.78);
+}
+
+.facts {
   display: grid;
-  grid-template-columns: 180px 1fr;
-  gap: 16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--color-border, #262626);
-  font-size: 14px;
+}
 
-  &:last-child { border-bottom: none; }
+.facts__row {
+  display: grid;
+  grid-template-columns: 11rem 1fr;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.8rem;
 
-  dt {
-    color: var(--color-fg-muted, #a3a3a3);
-    font-size: 12px;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    align-self: center;
-  }
+  &:first-child { border-top: 1px solid var(--line); }
 
-  dd {
-    margin: 0;
-    color: var(--color-fg, #e5e7eb);
+  dt { color: var(--fg-muted); }
+  dd { overflow-wrap: anywhere; }
+
+  @media (max-width: 520px) { grid-template-columns: 1fr; gap: 0.2rem; }
+}
+
+.facts__pre { white-space: pre-line; }
+
+.facts--compact {
+  margin-top: 0.75rem;
+
+  .facts__row {
+    grid-template-columns: 6rem 1fr;
+    padding: 0.55rem 0;
+    font-size: 0.74rem;
+
+    &:first-child { border-top: 0; }
+    &:last-child { border-bottom: 0; }
   }
 }
 
-.detail-list__downloads {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.resource__tags {
+.tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 24px;
+  gap: 0.4rem;
+  list-style: none;
 }
 
 .tag {
-  font-size: 12px;
-  padding: 4px 12px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.7rem;
+  color: var(--fg-muted);
+  border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--color-fg-muted, #a3a3a3);
 }
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+
+  @media (min-width: 961px) {
+    position: sticky;
+    top: 4.5rem;
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1.1rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+.panel__title { margin-bottom: 0; }
+
+.panel__hint {
+  font-size: 0.72rem;
+  line-height: 1.55;
+  color: var(--fg-muted);
+}
+
+.panel__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mono { font-family: var(--font-mono); color: var(--fg); overflow-wrap: anywhere; }
+
+.url input {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1rem;
+  font-size: 0.78rem;
+  font-weight: 500;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  overflow-wrap: anywhere;
+  text-align: center;
+
+  &--primary {
+    color: var(--bg);
+    background: var(--fg);
+
+    &:hover { background: rgba(245, 245, 246, 0.85); }
+  }
+
+  &--ghost {
+    color: var(--fg);
+    background: transparent;
+    border-color: var(--line-strong);
+
+    &:hover { background: var(--bg-hover); border-color: rgba(245, 245, 246, 0.3); }
+  }
+
+  &--sm {
+    padding: 0.4rem 0.7rem;
+    font-size: 0.7rem;
+  }
+}
+
+.owner {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.85rem;
+  transition: border-color 0.15s;
+
+  &:hover { border-color: var(--line-strong); }
+}
+
+.owner__avatar {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  overflow: hidden;
+  font-weight: 500;
+  background: var(--bg-hover);
+  border-radius: 50%;
+
+  img { width: 100%; height: 100%; object-fit: cover; }
+}
+
+.owner__text { display: flex; flex-direction: column; min-width: 0; }
+.owner__label { font-size: 0.62rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--fg-dim); }
+.owner__name { font-size: 0.82rem; }
+.owner__handle { font-family: var(--font-mono); font-size: 0.68rem; color: var(--fg-muted); }
 </style>

@@ -485,7 +485,7 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
 
   &:hover {
     border-color: var(--color-accent, #8b5cf6);
-    background: rgba(139, 92, 246, 0.05);
+    background: rgba(245, 245, 246, 0.05);
     transform: translateY(-2px);
   }
 }
@@ -497,7 +497,7 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
   width: 52px;
   height: 52px;
   border-radius: 12px;
-  background: rgba(139, 92, 246, 0.10);
+  background: rgba(245, 245, 246, 0.10);
   color: var(--color-accent, #8b5cf6);
   margin-bottom: 4px;
 }
@@ -554,7 +554,7 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
   gap: 8px;
   padding: 6px 14px;
   border-radius: 999px;
-  background: rgba(139, 92, 246, 0.10);
+  background: rgba(245, 245, 246, 0.10);
   color: var(--color-accent, #8b5cf6);
   font-size: 13px;
   font-weight: 500;
@@ -598,7 +598,7 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
   cursor: pointer;
   transition: border-color 120ms, background 120ms;
 
-  &:hover { border-color: var(--color-accent, #8b5cf6); background: rgba(139, 92, 246, 0.04); }
+  &:hover { border-color: var(--color-accent, #8b5cf6); background: rgba(245, 245, 246, 0.04); }
 }
 
 .dropzone__title {
@@ -623,7 +623,7 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
   padding: 6px 14px;
   border-radius: 8px;
   background: var(--color-accent, #8b5cf6);
-  color: white;
+  color: var(--color-on-accent);
   border: none;
   font-size: 13px;
   font-weight: 500;
@@ -831,7 +831,7 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
 
   &--active {
     border-color: var(--color-accent, #8b5cf6);
-    background: rgba(139, 92, 246, 0.08);
+    background: rgba(245, 245, 246, 0.08);
   }
 
   &--compact {
@@ -889,7 +889,7 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
 
   &--primary {
     background: var(--color-accent, #8b5cf6);
-    color: white;
+    color: var(--color-on-accent);
 
     &:hover:not(:disabled) { background: var(--color-accent-hover, #a855f7); }
   }

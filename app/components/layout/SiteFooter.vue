@@ -68,7 +68,7 @@ const currentYear = computed(() => new Date().getFullYear())
   padding-bottom: 2rem;
 
   @media (min-width: 768px) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 22rem);
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 4rem;
   }
 }
@@ -82,8 +82,13 @@ const currentYear = computed(() => new Date().getFullYear())
 
 .site-footer__columns {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.5rem;
+
+  @media (min-width: 520px) {
+    grid-template-columns: repeat(3, max-content);
+    gap: 2.5rem;
+  }
 }
 
 .site-footer__column {
@@ -107,7 +112,6 @@ const currentYear = computed(() => new Date().getFullYear())
   text-decoration: none;
   font-size: 0.8rem;
   transition: color 0.15s;
-  overflow-wrap: anywhere;
 }
 
 .site-footer__link:hover {

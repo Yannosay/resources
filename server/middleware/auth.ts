@@ -6,8 +6,7 @@ const SESSION_FREE_PATHS = new Set([
   '/api/auth/session',
   '/api/auth/signup',
   '/api/auth/bootstrap',
-  '/api/auth/bootstrap-status',
-  '/api/auth/bootstrap-reset'
+  '/api/auth/bootstrap-status'
 ])
 
 const ADMIN_ONLY_PREFIXES = [
@@ -39,7 +38,10 @@ export default defineEventHandler(async (event) => {
 
   if (url.pathname.startsWith('/api/public/')) return
   if (SESSION_FREE_PATHS.has(url.pathname)) return
+  if (import.meta.dev && url.pathname === '/api/auth/bootstrap-reset') return
 
+  // Validates the session against the live user record (disabled users,
+  // role changes and revoked sessions take effect immediately).
   const session = await readSession(event)
   if (!session) throw createError({ statusCode: 401, statusMessage: 'Authentication required' })
 

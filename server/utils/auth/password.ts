@@ -47,6 +47,14 @@ export async function hashPassword(password: string): Promise<string> {
   return `pbkdf2-sha256$${PBKDF2_ITERATIONS}$${bytesToBase64(salt)}$${bytesToBase64(derived)}`
 }
 
+let dummyHash: Promise<string> | null = null
+
+/** Burn the cost of one password verification (used when the user does not exist). */
+export async function verifyAgainstDummy(password: string): Promise<void> {
+  dummyHash ??= hashPassword('dummy-password-for-timing-equalisation')
+  await verifyPassword(password, await dummyHash)
+}
+
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const parts = stored.split('$')
   if (parts.length !== 4) return false

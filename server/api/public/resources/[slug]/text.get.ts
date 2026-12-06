@@ -1,84 +1,47 @@
+import { fileTypeFor } from '~~/shared/resource'
 import { getResourceRecord } from '../../../../utils/resource-store'
-import { requireSession } from '../../../../utils/auth/session'
-import { getStorage } from '../../../../utils/storage'
+import { getStorage, readAllBytes } from '../../../../utils/storage'
+import { resolveFiles } from '../../../../utils/resource-files'
+import { canFetchFile, getViewer, notFound } from '../../../../utils/resource-access'
+import { slugParam } from '../../../../utils/resource-route'
 
-async function trySession(event: Parameters<typeof requireSession>[0]) {
-  try { return await requireSession(event) } catch { return null }
-}
+const MAX_PREVIEW_BYTES = 256 * 1024
 
-const MAX_BYTES = 524288
-
-function languageFromExtension(ext: string): string | undefined {
-  const map: Record<string, string> = {
-    ts: 'typescript', tsx: 'typescript',
-    js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
-    vue: 'vue', rs: 'rust', py: 'python', go: 'go', java: 'java',
-    kt: 'kotlin', cs: 'csharp', cpp: 'cpp', c: 'c', h: 'c',
-    rb: 'ruby', php: 'php', swift: 'swift', sh: 'shell', ps1: 'powershell',
-    sql: 'sql', json: 'json', toml: 'toml', yaml: 'yaml', yml: 'yaml',
-    md: 'markdown', html: 'html', css: 'css', scss: 'scss', xml: 'xml',
-    sinth: 'sinth'
-  }
-  return map[ext]
-}
-
+/**
+ * GET /api/public/resources/<slug>/text?file=<n>
+ * First 256 KB of a text file, decoded, for the in-page source viewer.
+ */
 export default defineEventHandler(async (event) => {
-  const raw = getRouterParam(event, 'slug')
-  const slug = String(raw ?? '').toLowerCase()
-  if (!/^[a-z0-9-]{1,64}$/.test(slug)) {
-    throw createError({ statusCode: 400, statusMessage: 'Invalid slug' })
-  }
-
+  const slug = slugParam(event)
   const record = await getResourceRecord(event, slug)
-  if (!record) throw createError({ statusCode: 404, statusMessage: 'Resource not found' })
+  if (!record) notFound()
+  const viewer = await getViewer(event)
+  if (!canFetchFile(record, viewer)) notFound()
 
-  const session = await trySession(event)
-  const isOwner = Boolean(session && record.ownerUsername && session.username === record.ownerUsername)
-  const isAdmin = Boolean(session && session.role === 'admin')
+  const index = Number(getQuery(event).file ?? 0)
+  const files = await resolveFiles(event, record)
+  const file = files.find(f => f.index === index)
+  if (!file) throw createError({ statusCode: 404, statusMessage: 'File not found' })
 
-  if (record.visibility === 'closed' && !(isOwner || isAdmin)) {
-    throw createError({ statusCode: 404, statusMessage: 'Resource not found' })
+  const type = fileTypeFor(file.path)
+  if (type.kind !== 'text' && type.kind !== 'markdown') {
+    throw createError({ statusCode: 415, statusMessage: 'Not a text file' })
   }
-  if (record.status !== 'published' && !(isOwner || isAdmin)) {
-    throw createError({ statusCode: 404, statusMessage: 'Resource not found' })
-  }
 
-  const key = record.primaryFileKey || record.storageKey
-  if (!key) throw createError({ statusCode: 404, statusMessage: 'File not found' })
-
-  const storage = getStorage(event)
-  const object = await storage.get(key)
+  const object = await getStorage(event).get(file.key, { range: { offset: 0, length: MAX_PREVIEW_BYTES } })
   if (!object) throw createError({ statusCode: 404, statusMessage: 'File not found' })
-
-  if (object.size > MAX_BYTES) {
-    return { text: '', truncated: true, language: languageFromExtension(record.extension) }
+  const bytes = await readAllBytes(object.body, MAX_PREVIEW_BYTES)
+  if (bytes.subarray(0, 8000).includes(0)) {
+    throw createError({ statusCode: 415, statusMessage: 'Binary file' })
   }
 
-  const reader = object.body.getReader()
-  const chunks: Uint8Array[] = []
-  let total = 0
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (value) {
-      chunks.push(value)
-      total += value.byteLength
-    }
-  }
-  const buffer = new Uint8Array(total)
-  let offset = 0
-  for (const c of chunks) {
-    buffer.set(c, offset)
-    offset += c.byteLength
-  }
-
-  const text = new TextDecoder('utf-8', { fatal: false }).decode(buffer)
-  const truncated = object.size > MAX_BYTES
-
-  setHeader(event, 'Cache-Control', 'public, max-age=60, s-maxage=300')
+  setHeader(event, 'Cache-Control', viewer.isMember ? 'private, no-store' : 'public, max-age=300')
+  setHeader(event, 'Vary', 'Cookie')
   return {
-    text: truncated ? text.slice(0, MAX_BYTES) : text,
-    truncated,
-    language: languageFromExtension(record.extension)
+    path: file.path,
+    language: type.language ?? 'plaintext',
+    text: new TextDecoder('utf-8', { fatal: false }).decode(bytes),
+    truncated: object.size > MAX_PREVIEW_BYTES,
+    size: object.size
   }
 })

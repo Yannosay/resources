@@ -1,5 +1,6 @@
 import { requireAdminSession } from '../../../utils/auth/session'
 import { deleteUser, getUser } from '../../../utils/auth/users'
+import { getStorage } from '../../../utils/storage'
 
 export default defineEventHandler(async (event) => {
   const session = await requireAdminSession(event)
@@ -15,5 +16,9 @@ export default defineEventHandler(async (event) => {
   if (!user) throw createError({ statusCode: 404, statusMessage: 'User not found' })
 
   await deleteUser(event, username)
+  const storage = getStorage(event)
+  for (const key of [user.avatarKey, user.bannerKey]) {
+    if (key) await storage.delete(key).catch(() => undefined)
+  }
   return { ok: true }
 })

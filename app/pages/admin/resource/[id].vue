@@ -611,7 +611,7 @@ const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download
 
   &--active {
     border-color: var(--color-accent, #8b5cf6);
-    background: rgba(139, 92, 246, 0.08);
+    background: rgba(245, 245, 246, 0.08);
   }
 
   &--compact {
@@ -696,7 +696,7 @@ const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download
 
   &--primary {
     background: var(--color-accent, #8b5cf6);
-    color: white;
+    color: var(--color-on-accent);
 
     &:hover:not(:disabled) { background: var(--color-accent-hover, #a855f7); }
   }

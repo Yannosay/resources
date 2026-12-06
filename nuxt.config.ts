@@ -20,6 +20,8 @@ export default defineNuxtConfig({
     '/admin/**': { ssr: false, headers: { 'x-robots-tag': 'noindex, nofollow' } },
     '/api/admin/**': { headers: { 'cache-control': 'no-store' } },
     '/api/auth/**': { headers: { 'cache-control': 'no-store' } },
+    // Public API handlers set their own Cache-Control (public for anonymous
+    // viewers, private for members); this is the fallback for errors.
     '/api/public/**': { headers: { 'cache-control': 'no-store' } }
   },
 
@@ -34,17 +36,16 @@ export default defineNuxtConfig({
         { name: 'description', content: 'Free resources published by Yannosay Productions.' },
         { property: 'og:site_name', content: 'Yannosay Resources' },
         { property: 'og:type', content: 'website' },
-        { property: 'og:image', content: '/og/og-default.png' },
-        { property: 'og:image:width', content: '1200' },
-        { property: 'og:image:height', content: '630' },
-        { name: 'twitter:card', content: 'summary_large_image' },
-        { name: 'twitter:image', content: '/og/og-default.png' }
+        // There is no default social image in public/; pages that have one
+        // (resource pages with a thumbnail) set og:image themselves.
+        { name: 'twitter:card', content: 'summary' }
       ],
       link: [
-        { rel: 'icon', type: 'image/x-icon', href: '/logo.png' },
-        { rel: 'icon', type: 'image/png', sizes: '192x192', href: '/icon-192.png' },
-        { rel: 'icon', type: 'image/png', sizes: '512x512', href: '/icon-512.png' },
-        { rel: 'apple-touch-icon', sizes: '180x180', href: '/apple-touch-icon.png' },
+        // The only icon asset that exists in public/. The previous links
+        // (/logo.png, /icon-192.png, /icon-512.png, /apple-touch-icon.png)
+        // all returned 404.
+        { rel: 'icon', type: 'image/png', href: '/assets/images/logo/logo.png' },
+        { rel: 'apple-touch-icon', href: '/assets/images/logo/logo.png' },
         { rel: 'preload', as: 'font', type: 'font/woff2', href: '/fonts/Unbounded-VariableFont_wght.woff2', crossorigin: 'anonymous' },
         { rel: 'preload', as: 'font', type: 'font/woff2', href: '/fonts/DMSerifDisplay-Regular.woff2', crossorigin: 'anonymous' }
       ]

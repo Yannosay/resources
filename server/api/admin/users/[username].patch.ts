@@ -26,10 +26,14 @@ export default defineEventHandler(async (event) => {
   const nextRole = isValidRole(body?.role) ? body.role : target.role
   const nextDisabled = typeof body?.disabled === 'boolean' ? body.disabled : target.disabled
 
+  // Sessions read the live user record, so disabling or demoting takes
+  // effect on the next request. Disabling also revokes all sessions, so
+  // re-enabling the account does not revive them.
   await putUser(event, {
     ...target,
     role: nextRole,
     disabled: nextDisabled,
+    sessionEpoch: nextDisabled && !target.disabled ? (target.sessionEpoch ?? 0) + 1 : target.sessionEpoch,
     updatedAt: new Date().toISOString()
   })
 
