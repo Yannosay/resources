@@ -79,7 +79,7 @@ export default defineEventHandler(async (event) => {
     await markBootstrapConsumed(event)
   }
 
-  await createSession(event, username, role)
+  await createSession(event, user)
 
   return { ok: true, user: toSessionUser(user) }
 })

@@ -1,129 +1,103 @@
 # Yannosay Resources
 
-Public and private resource library for Yannosay Productions. Nuxt 4 on
-Cloudflare Pages, backed by R2 for object storage and KV for metadata and
-admin sessions.
+Resource library for Yannosay Productions: public downloads, internal assets
+that company sites embed, and closed team files. Nuxt 4 on Cloudflare Pages,
+with R2 for files and KV for metadata and sessions.
 
 ## Stack
 
-- Nuxt 4 (Vue 3, Nitro)
-- Cloudflare Pages (Nitro preset)
-- Cloudflare R2 (file storage)
-- Cloudflare KV (resource metadata, admin sessions)
-- TypeScript strict
-- SCSS with shared mixins
+- Nuxt 4 (Vue 3, Nitro), TypeScript strict, SCSS
+- Cloudflare Pages Functions (`cloudflare-pages` Nitro preset)
+- Cloudflare R2 (`RESOURCES_BUCKET`), never publicly exposed
+- Cloudflare KV (`RESOURCES_KV`): resources, users, sessions, invites
+- highlight.js and markdown-it for in-browser source and Markdown previews
 - Self-hosted fonts (Unbounded, DM Serif Display, JetBrains Mono)
 
-## Local development
+## Development
 
     pnpm install
-    pnpm dev
+    pnpm dev            # http://localhost:3000, R2/KV emulated under .data/
 
-The site serves at http://localhost:3000.
-
-In dev mode, R2 and KV are emulated under `.data/r2/` and `.data/kv/`.
-No Cloudflare credentials are required for local work.
-
-## Type check
+    pnpm build
+    pnpm exec wrangler pages dev dist   # production build on the real Workers runtime
 
     pnpm typecheck
 
-## Production build
-
-    pnpm build
-
-Output goes to `dist/`.
-
 ## Deployment
 
+    pnpm build
     pnpm exec wrangler pages deploy dist --project-name=yannosay-resources --branch=main
 
-## Cloudflare setup
+Bindings come from `wrangler.toml`. Secrets:
 
-One-time setup in the Cloudflare dashboard:
+- `NUXT_BOOTSTRAP_TOKEN` (24+ characters): creates the first admin while no
+  users exist. Delete it afterwards.
 
-1. Create the KV namespace:
+## Visibility
 
-       pnpm exec wrangler kv namespace create RESOURCES_KV
-       pnpm exec wrangler kv namespace create RESOURCES_KV --preview
+| Visibility | Who sees the page | Who can fetch the file           |
+| ---------- | ----------------- | -------------------------------- |
+| Public     | everyone          | everyone                         |
+| Internal   | team members      | everyone with the direct URL     |
+| Closed     | owner and admins  | owner and admins                 |
 
-   Copy the two IDs into `wrangler.toml` under `[[kv_namespaces]]`.
+Drafts and archived resources are visible to their owner and admins only.
+See SECURITY.md for the full policy.
 
-2. Create the R2 bucket:
+## URLs
 
-       pnpm exec wrangler r2 bucket create yannosay-resources
+Pages:
 
-   The binding is already declared in `wrangler.toml` as `RESOURCES_BUCKET`.
-   Do **not** attach a public domain to this bucket. All reads go through
-   the Worker so visibility rules and download counting are enforced.
+- `/`, `/browse`, `/browse/<category>`, `/resource/<slug>`, `/u/<username>`
+- `/about`, `/contact`, `/legal/*`
+- `/admin/*`: dashboard, upload, edit, members, invites, settings
 
-3. Set the admin password hash (see SECURITY.md for how to generate it):
+Files (stable, embeddable, served inline with range support):
 
-       pnpm exec wrangler pages secret put NUXT_ADMIN_PASSWORD_HASH --project-name=yannosay-resources
+- `/f/<slug>/<file path>`: one file, for `<img>`, `<audio>`, `fetch()` and so on
+- `/f/<slug>`: redirects to the primary file
+- `/d/<slug>`: download (a ZIP when the resource has several files)
+- `/d/<slug>?file=<n>`: download one file
+- `/c/<slug>`: cover or poster image
 
-4. Set the session secret (optional, reserved for future use):
+The old `/api/public/resources/<slug>/download[?file=n][&inline=1]` URLs
+redirect permanently to the URLs above, so existing embeds keep working.
 
-       pnpm exec wrangler pages secret put NUXT_SESSION_SECRET --project-name=yannosay-resources
+Public API:
 
-5. Attach the custom domain:
+- `GET /api/public/resources?category=&owner=&scope=public|team&limit=`
+- `GET /api/public/resources/<slug>`: metadata and file list
+- `GET /api/public/resources/<slug>/text?file=<n>`: first 256 KB of a text file
+- `GET /api/public/resources/<slug>/contents?file=<n>`: entries of a ZIP file
 
-   Pages → yannosay-resources → Custom domains → add `resources.yannosay.com`.
+## Previews
 
-## Assets required in `public/`
+The resource page picks a viewer per file type, not per category:
 
-- `public/assets/images/logo/logo.png` — Yannosay wordmark, transparent PNG.
-- `public/fonts/unbounded-200.woff2`
-- `public/fonts/unbounded-400.woff2`
-- `public/fonts/unbounded-900.woff2`
-- `public/fonts/dm-serif-display-400.woff2`
-- `public/fonts/dm-serif-display-400-italic.woff2`
-- `public/fonts/jetbrains-mono-400.woff2`
-- `public/favicon.ico`
-- `public/icon-192.png`
-- `public/icon-512.png`
-- `public/apple-touch-icon.png`
-- `public/og/og-default.png` — 1200×630 PNG.
+| Type                  | Viewer                                                        |
+| --------------------- | ------------------------------------------------------------- |
+| Images (incl. SVG)    | Gallery with thumbnails, keyboard navigation, zoom, transparency checkerboard |
+| Audio                 | Player with cover art, waveform (files up to 20 MB), seeking, loop, volume |
+| Video                 | Native player with poster (cover) and range-based seeking     |
+| PDF                   | Inline browser PDF viewer                                     |
+| Source code, text     | Syntax highlighting, line numbers, wrap and copy              |
+| Markdown              | Rendered preview and source                                   |
+| Fonts (TTF/OTF/WOFF/WOFF2) | Editable specimen, size slider, waterfall, glyph grid, family switcher |
+| ZIP                   | File listing read from the central directory (no full download) |
+| Word documents, other | File card with download                                       |
 
-Fonts are sourced from @fontsource on cdn.jsdelivr.net. Never from Google
-Fonts.
+Multi-file resources get a file navigator. Image sets and font families use
+their viewer's own navigation instead.
 
-## Routes
+## KV usage
 
-Public:
+The free plan allows 1,000 KV list and 1,000 write operations per day for
+the whole Cloudflare account. This app keeps its usage low:
 
-- `/` — landing page
-- `/browse` — all public resources
-- `/browse/[category]` — filtered by category
-- `/resource/[slug]` — resource detail
-- `/about` — about page
-- `/contact` — contact page
-- `/legal/terms`, `/legal/privacy`, `/legal/license`, `/legal/dmca` — legal pages
-
-Admin (session required):
-
-- `/admin/login` — sign-in
-- `/admin` — dashboard
-- `/admin/upload` — new resource
-- `/admin/resource/[slug]` — edit existing
-
-## API
-
-Public:
-
-- `GET /api/public/resources` — list public resources
-- `GET /api/public/resources/[slug]` — resource metadata
-- `GET /api/public/resources/[slug]/download` — stream file
-
-Admin (session + Origin check):
-
-- `POST /api/admin/login`
-- `POST /api/admin/logout`
-- `GET /api/admin/session`
-- `GET /api/admin/stats`
-- `GET /api/admin/resources`
-- `POST /api/admin/resources`
-- `GET /api/admin/resources/[slug]`
-- `PATCH /api/admin/resources/[slug]`
-- `DELETE /api/admin/resources/[slug]`
-
-See SECURITY.md for the threat model.
+- Listings read one catalog document (`catalog:resources:v1`), not one key
+  per resource. The catalog is rewritten on every resource change and
+  rebuilt from the per-resource keys every 6 hours.
+- Key lists for `resource:`, `user:` and `invite:` come from index keys
+  (`__index:*`), rebuilt at most hourly.
+- Download counts are batched per isolate and flushed at most once a
+  minute per resource. Inline views and thumbnails never count.

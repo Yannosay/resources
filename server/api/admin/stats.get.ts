@@ -1,32 +1,20 @@
-import { getKV } from '../../utils/storage'
+import { listResourceRecords } from '../../utils/resource-store'
+import { requireSession } from '../../utils/auth/session'
 
-interface ResourceRecord {
-  slug: string
-  size: number
-  visibility: string
-  downloads: number
-}
-
+/** Totals for the dashboard: all resources for admins, own resources for members. */
 export default defineEventHandler(async (event) => {
-  const kv = getKV(event)
-  const keys = await kv.list('resource:')
-
-  let totalBytes = 0
-  let totalDownloads = 0
-  let publicResources = 0
-
-  for (const key of keys) {
-    const record = await kv.get<ResourceRecord>(key)
-    if (!record) continue
-    totalBytes += Number(record.size) || 0
-    totalDownloads += Number(record.downloads) || 0
-    if (record.visibility === 'public') publicResources += 1
-  }
+  const session = await requireSession(event)
+  const records = (await listResourceRecords(event))
+    .filter(r => session.role === 'admin' || r.ownerUsername === session.username)
 
   return {
-    totalResources: keys.length,
-    publicResources,
-    totalBytes,
-    totalDownloads
+    scope: session.role === 'admin' ? 'all' : 'own',
+    totalResources: records.length,
+    publicResources: records.filter(r => r.visibility === 'general' && r.status === 'published').length,
+    internResources: records.filter(r => r.visibility === 'intern').length,
+    closedResources: records.filter(r => r.visibility === 'closed').length,
+    drafts: records.filter(r => r.status === 'draft').length,
+    totalBytes: records.reduce((sum, r) => sum + r.size, 0),
+    totalDownloads: records.reduce((sum, r) => sum + r.downloads, 0)
   }
 })

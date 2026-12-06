@@ -309,6 +309,196 @@ export const CATEGORY_DEFS: Record<ResourceCategory, CategoryDef> = {
   }
 }
 
+/**
+ * Legacy records used other visibility names. Anything unrecognised is
+ * treated as `closed` so a malformed record can never become public.
+ */
+export function normalizeVisibility(value: unknown): ResourceVisibility {
+  if (value === 'general' || value === 'public') return 'general'
+  if (value === 'intern' || value === 'unlisted' || value === 'internal') return 'intern'
+  return 'closed'
+}
+
+/** How a single file is presented in the viewer. */
+export type FileKind =
+  | 'image' | 'audio' | 'video' | 'pdf' | 'text' | 'markdown'
+  | 'font' | 'archive' | 'document' | 'binary'
+
+interface FileTypeDef { mime: string; kind: FileKind; language?: string }
+
+/**
+ * Server-side source of truth for content types. Uploaded files are typed by
+ * extension from this table, never by the browser-supplied MIME type.
+ */
+export const FILE_TYPES: Readonly<Record<string, FileTypeDef>> = {
+  png: { mime: 'image/png', kind: 'image' },
+  jpg: { mime: 'image/jpeg', kind: 'image' },
+  jpeg: { mime: 'image/jpeg', kind: 'image' },
+  webp: { mime: 'image/webp', kind: 'image' },
+  avif: { mime: 'image/avif', kind: 'image' },
+  gif: { mime: 'image/gif', kind: 'image' },
+  svg: { mime: 'image/svg+xml', kind: 'image' },
+  ico: { mime: 'image/x-icon', kind: 'image' },
+
+  mp3: { mime: 'audio/mpeg', kind: 'audio' },
+  wav: { mime: 'audio/wav', kind: 'audio' },
+  ogg: { mime: 'audio/ogg', kind: 'audio' },
+  oga: { mime: 'audio/ogg', kind: 'audio' },
+  flac: { mime: 'audio/flac', kind: 'audio' },
+  m4a: { mime: 'audio/mp4', kind: 'audio' },
+  aac: { mime: 'audio/aac', kind: 'audio' },
+  opus: { mime: 'audio/ogg', kind: 'audio' },
+
+  mp4: { mime: 'video/mp4', kind: 'video' },
+  m4v: { mime: 'video/mp4', kind: 'video' },
+  webm: { mime: 'video/webm', kind: 'video' },
+  mov: { mime: 'video/quicktime', kind: 'video' },
+  mkv: { mime: 'video/x-matroska', kind: 'video' },
+  ogv: { mime: 'video/ogg', kind: 'video' },
+
+  pdf: { mime: 'application/pdf', kind: 'pdf' },
+  md: { mime: 'text/markdown; charset=utf-8', kind: 'markdown', language: 'markdown' },
+  markdown: { mime: 'text/markdown; charset=utf-8', kind: 'markdown', language: 'markdown' },
+  txt: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'plaintext' },
+  doc: { mime: 'application/msword', kind: 'document' },
+  docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', kind: 'document' },
+  odt: { mime: 'application/vnd.oasis.opendocument.text', kind: 'document' },
+  rtf: { mime: 'application/rtf', kind: 'document' },
+
+  ttf: { mime: 'font/ttf', kind: 'font' },
+  otf: { mime: 'font/otf', kind: 'font' },
+  woff: { mime: 'font/woff', kind: 'font' },
+  woff2: { mime: 'font/woff2', kind: 'font' },
+  eot: { mime: 'application/vnd.ms-fontobject', kind: 'binary' },
+
+  zip: { mime: 'application/zip', kind: 'archive' },
+  tar: { mime: 'application/x-tar', kind: 'archive' },
+  gz: { mime: 'application/gzip', kind: 'archive' },
+  tgz: { mime: 'application/gzip', kind: 'archive' },
+  '7z': { mime: 'application/x-7z-compressed', kind: 'archive' },
+  rar: { mime: 'application/vnd.rar', kind: 'archive' },
+
+  // Source code is always served as text/plain so it can never execute.
+  ts: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'typescript' },
+  tsx: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'typescript' },
+  js: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'javascript' },
+  jsx: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'javascript' },
+  mjs: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'javascript' },
+  cjs: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'javascript' },
+  vue: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'xml' },
+  rs: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'rust' },
+  py: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'python' },
+  go: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'go' },
+  java: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'java' },
+  kt: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'kotlin' },
+  cs: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'csharp' },
+  cpp: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'cpp' },
+  c: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'c' },
+  h: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'c' },
+  rb: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'ruby' },
+  php: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'php' },
+  swift: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'swift' },
+  sh: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'bash' },
+  ps1: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'powershell' },
+  sql: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'sql' },
+  json: { mime: 'application/json; charset=utf-8', kind: 'text', language: 'json' },
+  toml: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'ini' },
+  yaml: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'yaml' },
+  yml: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'yaml' },
+  css: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'css' },
+  scss: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'scss' },
+  html: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'xml' },
+  xml: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'xml' },
+  csv: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'plaintext' },
+  ini: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'ini' },
+  env: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'ini' },
+  gitignore: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'plaintext' },
+  lock: { mime: 'text/plain; charset=utf-8', kind: 'text', language: 'plaintext' }
+}
+
+export function extensionOfName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? name
+  const m = /\.([A-Za-z0-9]{1,12})$/.exec(base)
+  if (m?.[1]) return m[1].toLowerCase()
+  // Dotfiles such as ".gitignore" have the whole name as their "extension".
+  if (base.startsWith('.') && base.length > 1) return base.slice(1).toLowerCase()
+  return ''
+}
+
+export function fileTypeFor(name: string): FileTypeDef {
+  return FILE_TYPES[extensionOfName(name)] ?? { mime: 'application/octet-stream', kind: 'binary' }
+}
+
+/** Kind for a file, falling back to a stored MIME type for legacy records. */
+export function fileKindFor(name: string, mime?: string): FileKind {
+  const byName = fileTypeFor(name)
+  if (byName.kind !== 'binary' || !mime) return byName.kind
+  if (mime.startsWith('image/')) return 'image'
+  if (mime.startsWith('audio/')) return 'audio'
+  if (mime.startsWith('video/')) return 'video'
+  if (mime === 'application/pdf') return 'pdf'
+  if (mime.startsWith('font/')) return 'font'
+  return 'binary'
+}
+
+/** A file as exposed to the browser. Storage keys never leave the server. */
+export interface PublicResourceFile {
+  index: number
+  path: string
+  name: string
+  size: number
+  kind: FileKind
+  language: string | null
+  url: string
+  downloadUrl: string
+}
+
+export interface PublicResourceDetail {
+  slug: string
+  title: string
+  description: string
+  category: ResourceCategory
+  visibility: ResourceVisibility
+  status: ResourceStatus
+  license: string
+  tags: string[]
+  attribution: string
+  metadata: Record<string, string | number>
+  size: number
+  downloads: number
+  fileCount: number
+  files: PublicResourceFile[]
+  primaryUrl: string
+  downloadUrl: string
+  coverUrl: string | null
+  thumbnailUrl: string | null
+  ownerUsername: string
+  ownerDisplayName: string
+  ownerHasAvatar: boolean
+  uploadedAt: string
+  updatedAt: string
+  publishedAt: string | null
+  viewer: { canDownload: boolean; canEdit: boolean; isMember: boolean }
+}
+
+export interface PublicResourceSummary {
+  slug: string
+  title: string
+  description: string
+  category: ResourceCategory
+  visibility: ResourceVisibility
+  status: ResourceStatus
+  size: number
+  downloads: number
+  fileCount: number
+  tags: string[]
+  thumbnailUrl: string | null
+  ownerUsername: string
+  ownerDisplayName: string
+  uploadedAt: string
+  publishedAt: string | null
+}
+
 export function isResourceCategory(value: unknown): value is ResourceCategory {
   return typeof value === 'string' && (RESOURCE_CATEGORIES as readonly string[]).includes(value)
 }

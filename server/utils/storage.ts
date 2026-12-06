@@ -2,29 +2,40 @@ import type { H3Event } from 'h3'
 import { promises as fs } from 'node:fs'
 import { join, dirname } from 'node:path'
 
+export type ByteRange = { offset: number; length: number } | { suffix: number }
+
 export interface StoredObject {
   body: ReadableStream<Uint8Array>
+  /** Size of the whole object, regardless of any range requested. */
   size: number
   contentType: string
+  etag: string
+  /** Present when only part of the object was returned. */
+  range?: { offset: number; length: number }
 }
 
 export interface StorageBackend {
   put(key: string, body: ArrayBuffer | Uint8Array, contentType: string): Promise<void>
-  get(key: string): Promise<StoredObject | null>
-  head(key: string): Promise<{ size: number; contentType: string } | null>
+  get(key: string, options?: { range?: ByteRange }): Promise<StoredObject | null>
+  head(key: string): Promise<{ size: number; contentType: string; etag: string } | null>
   delete(key: string): Promise<void>
 }
 
 interface CloudflareR2Object {
   size: number
+  httpEtag: string
   httpMetadata?: { contentType?: string }
+  range?: { offset?: number; length?: number; suffix?: number }
+}
+
+interface CloudflareR2ObjectBody extends CloudflareR2Object {
   body: ReadableStream<Uint8Array>
 }
 
 interface CloudflareR2Bucket {
   put(key: string, value: ArrayBuffer | Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>
-  get(key: string): Promise<CloudflareR2Object | null>
-  head(key: string): Promise<{ size: number; httpMetadata?: { contentType?: string } } | null>
+  get(key: string, options?: { range?: ByteRange }): Promise<CloudflareR2ObjectBody | null>
+  head(key: string): Promise<CloudflareR2Object | null>
   delete(key: string): Promise<void>
 }
 
@@ -37,10 +48,30 @@ function getCloudflareEnv(event: H3Event): CloudflareEnv | null {
   return context.cloudflare?.env ?? null
 }
 
+/** Resolve a requested range against the object size; null means "whole object". */
+export function resolveRange(range: ByteRange | undefined, size: number): { offset: number; length: number } | null {
+  if (!range) return null
+  if ('suffix' in range) {
+    const length = Math.min(range.suffix, size)
+    return { offset: size - length, length }
+  }
+  const offset = Math.min(range.offset, size)
+  return { offset, length: Math.max(0, Math.min(range.length, size - offset)) }
+}
+
 const LOCAL_DATA_DIR = join(process.cwd(), '.data', 'r2')
 
 async function ensureLocalDirectory(filePath: string): Promise<void> {
   await fs.mkdir(dirname(filePath), { recursive: true })
+}
+
+async function readLocalMeta(filePath: string): Promise<string> {
+  try {
+    const meta = JSON.parse(await fs.readFile(`${filePath}.meta.json`, 'utf-8')) as { contentType?: string }
+    return meta.contentType ?? 'application/octet-stream'
+  } catch {
+    return 'application/octet-stream'
+  }
 }
 
 function createLocalBackend(): StorageBackend {
@@ -50,29 +81,29 @@ function createLocalBackend(): StorageBackend {
       await ensureLocalDirectory(filePath)
       const buffer = body instanceof Uint8Array ? body : new Uint8Array(body)
       await fs.writeFile(filePath, buffer)
-      const metaPath = `${filePath}.meta.json`
-      await fs.writeFile(metaPath, JSON.stringify({ contentType, size: buffer.byteLength }))
+      await fs.writeFile(`${filePath}.meta.json`, JSON.stringify({ contentType, size: buffer.byteLength }))
     },
-    async get(key) {
+    async get(key, options) {
       const filePath = join(LOCAL_DATA_DIR, key)
       try {
-        const buffer = await fs.readFile(filePath)
-        const metaPath = `${filePath}.meta.json`
-        let contentType = 'application/octet-stream'
-        try {
-          const metaRaw = await fs.readFile(metaPath, 'utf-8')
-          const meta = JSON.parse(metaRaw) as { contentType?: string }
-          if (meta.contentType) contentType = meta.contentType
-        } catch {
-        }
-        const uint8 = new Uint8Array(buffer)
+        const [buffer, stat] = await Promise.all([fs.readFile(filePath), fs.stat(filePath)])
+        const contentType = await readLocalMeta(filePath)
+        const whole = new Uint8Array(buffer)
+        const range = resolveRange(options?.range, whole.byteLength)
+        const slice = range ? whole.subarray(range.offset, range.offset + range.length) : whole
         const body = new ReadableStream<Uint8Array>({
           start(controller) {
-            controller.enqueue(uint8)
+            controller.enqueue(slice)
             controller.close()
           }
         })
-        return { body, size: uint8.byteLength, contentType }
+        return {
+          body,
+          size: whole.byteLength,
+          contentType,
+          etag: `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`,
+          range: range ?? undefined
+        }
       } catch {
         return null
       }
@@ -81,29 +112,19 @@ function createLocalBackend(): StorageBackend {
       const filePath = join(LOCAL_DATA_DIR, key)
       try {
         const stat = await fs.stat(filePath)
-        const metaPath = `${filePath}.meta.json`
-        let contentType = 'application/octet-stream'
-        try {
-          const metaRaw = await fs.readFile(metaPath, 'utf-8')
-          const meta = JSON.parse(metaRaw) as { contentType?: string }
-          if (meta.contentType) contentType = meta.contentType
-        } catch {
+        return {
+          size: stat.size,
+          contentType: await readLocalMeta(filePath),
+          etag: `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`
         }
-        return { size: stat.size, contentType }
       } catch {
         return null
       }
     },
     async delete(key) {
       const filePath = join(LOCAL_DATA_DIR, key)
-      try {
-        await fs.unlink(filePath)
-      } catch {
-      }
-      try {
-        await fs.unlink(`${filePath}.meta.json`)
-      } catch {
-      }
+      await fs.unlink(filePath).catch(() => undefined)
+      await fs.unlink(`${filePath}.meta.json`).catch(() => undefined)
     }
   }
 }
@@ -113,13 +134,15 @@ function createCloudflareBackend(bucket: CloudflareR2Bucket): StorageBackend {
     async put(key, body, contentType) {
       await bucket.put(key, body, { httpMetadata: { contentType } })
     },
-    async get(key) {
-      const object = await bucket.get(key)
+    async get(key, options) {
+      const object = await bucket.get(key, options?.range ? { range: options.range } : undefined)
       if (!object) return null
       return {
         body: object.body,
         size: object.size,
-        contentType: object.httpMetadata?.contentType ?? 'application/octet-stream'
+        contentType: object.httpMetadata?.contentType ?? 'application/octet-stream',
+        etag: object.httpEtag,
+        range: resolveRange(options?.range, object.size) ?? undefined
       }
     },
     async head(key) {
@@ -127,7 +150,8 @@ function createCloudflareBackend(bucket: CloudflareR2Bucket): StorageBackend {
       if (!object) return null
       return {
         size: object.size,
-        contentType: object.httpMetadata?.contentType ?? 'application/octet-stream'
+        contentType: object.httpMetadata?.contentType ?? 'application/octet-stream',
+        etag: object.httpEtag
       }
     },
     async delete(key) {
@@ -143,6 +167,34 @@ export function getStorage(event: H3Event): StorageBackend {
   }
   return createLocalBackend()
 }
+
+/** Read a whole (small) object into memory. */
+export async function readAllBytes(stream: ReadableStream<Uint8Array>, limit = Number.POSITIVE_INFINITY): Promise<Uint8Array> {
+  const reader = stream.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (!value) continue
+    chunks.push(value)
+    total += value.byteLength
+    if (total >= limit) {
+      await reader.cancel().catch(() => undefined)
+      break
+    }
+  }
+  const out = new Uint8Array(Math.min(total, limit))
+  let offset = 0
+  for (const c of chunks) {
+    const take = Math.min(c.byteLength, out.byteLength - offset)
+    out.set(c.subarray(0, take), offset)
+    offset += take
+    if (offset >= out.byteLength) break
+  }
+  return out
+}
+
 
 export interface KVBackend {
   get<T>(key: string): Promise<T | null>

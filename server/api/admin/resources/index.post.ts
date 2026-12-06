@@ -10,7 +10,7 @@ import {
   validateMimeType,
   validateMetadata
 } from '../../../utils/validation'
-import { extensionFromMime } from '../../../utils/mime'
+import { detectImageMime } from '../../../utils/image-magic'
 import {
   assetPrefixFor,
   coverKeyFor,
@@ -22,7 +22,7 @@ import {
   type ManifestFile,
   type UploadKind
 } from '../../../utils/resource-files'
-import { CATEGORY_DEFS } from '~~/shared/resource'
+import { CATEGORY_DEFS, fileTypeFor } from '~~/shared/resource'
 
 const MAX_FILE_BYTES = 26214400
 const MAX_TOTAL_BYTES = 104857600
@@ -60,7 +60,9 @@ export default defineEventHandler(async (event) => {
         })
       }
       const originalPath = sanitizeRelativePath(part.filename)
-      const mimeType = validateMimeType(part.type || 'application/octet-stream')
+      // The type is derived from the extension on the server. The browser's
+      // claimed MIME type is attacker-controlled and is ignored.
+      const mimeType = validateMimeType(fileTypeFor(originalPath).mime)
       pending.push({ data: new Uint8Array(part.data), originalPath, mimeType })
       continue
     }
@@ -71,8 +73,12 @@ export default defineEventHandler(async (event) => {
         throw createError({ statusCode: 413, statusMessage: 'Cover exceeds the 25 MB limit' })
       }
       coverData = new Uint8Array(part.data)
-      coverName = sanitizeRelativePath(part.filename)
-      coverMime = validateMimeType(part.type || 'image/png')
+      const detected = detectImageMime(coverData)
+      if (!detected) {
+        throw createError({ statusCode: 422, statusMessage: 'Cover must be a PNG, JPEG, GIF or WebP image' })
+      }
+      coverMime = detected
+      coverName = `cover.${detected.split('/')[1] === 'jpeg' ? 'jpg' : detected.split('/')[1]}`
       continue
     }
 
@@ -153,7 +159,7 @@ export default defineEventHandler(async (event) => {
         originalPath: item.originalPath,
         size: item.data.byteLength,
         mimeType: item.mimeType,
-        extension: extensionOf(item.originalPath) || extensionFromMime(item.mimeType)
+        extension: extensionOf(item.originalPath)
       })
     }
 

@@ -1,85 +1,33 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { CATEGORY_DEFS } from '~~/shared/resource'
-import type { ResourceCategory, ResourceVisibility, ResourceStatus } from '~~/shared/resource'
+import { CATEGORY_DEFS, isResourceCategory } from '~~/shared/resource'
+import type { PublicResourceSummary } from '~~/shared/resource'
 import ResourceCard from '~/components/ui/ResourceCard.vue'
 
 const route = useRoute()
 const categoryKey = computed(() => String(route.params.category ?? ''))
 
-const def = computed(() => {
-  const entry = (CATEGORY_DEFS as Record<string, { label?: string; description?: string } | undefined>)[categoryKey.value]
-  return entry ?? null
+if (!isResourceCategory(categoryKey.value)) {
+  throw createError({ statusCode: 404, statusMessage: 'Unknown category', fatal: true })
+}
+
+const def = computed(() => (isResourceCategory(categoryKey.value) ? CATEGORY_DEFS[categoryKey.value] : null))
+
+useHead(() => ({ title: `${def.value?.label ?? 'Category'} · Browse` }))
+useSeoMeta({ description: () => def.value?.description ?? '' })
+
+const { data } = await useFetch<{ resources: PublicResourceSummary[] }>('/api/public/resources', {
+  key: () => `browse-category-${categoryKey.value}`,
+  query: { category: categoryKey },
+  default: () => ({ resources: [] })
 })
-
-if (!def.value) {
-  throw createError({ statusCode: 404, statusMessage: 'Unknown category' })
-}
-
-useHead({ title: `${def.value?.label ?? categoryKey.value} :: Browse :: Yannosay Resources` })
-
-interface ResourceRecord {
-  slug: string
-  title: string
-  description: string
-  category: ResourceCategory
-  size: number
-  downloads: number
-  visibility?: ResourceVisibility
-  status?: ResourceStatus
-  ownerUsername?: string
-  ownerDisplayName?: string
-  previewUrl?: string | null
-}
-
-const { data: raw } = await useFetch<unknown>('/api/public/resources')
-
-function extract(input: unknown): ResourceRecord[] {
-  let arr: unknown = input
-  if (arr && typeof arr === 'object' && !Array.isArray(arr) && 'resources' in arr) {
-    arr = (arr as { resources: unknown }).resources
-  }
-  if (!Array.isArray(arr)) return []
-  return (arr as Array<Record<string, unknown>>).map(r => ({
-    slug: String(r.slug ?? ''),
-    title: String(r.title ?? ''),
-    description: r.description != null ? String(r.description) : '',
-    category: (r.category != null ? String(r.category) : 'other') as ResourceCategory,
-    size: Number(r.size ?? 0),
-    downloads: Number(r.downloads ?? 0),
-    visibility: r.visibility as ResourceVisibility | undefined,
-    status: r.status as ResourceStatus | undefined,
-    ownerUsername: r.ownerUsername != null ? String(r.ownerUsername) : undefined,
-    ownerDisplayName: r.ownerDisplayName != null ? String(r.ownerDisplayName) : undefined,
-    previewUrl: r.previewUrl != null ? String(r.previewUrl) : null
-  }))
-}
-
-const items = computed(() => extract(raw.value).filter(r =>
-  r.category === categoryKey.value &&
-  (r.visibility ?? 'general') === 'general' &&
-  (r.status ?? 'published') === 'published'
-))
-
-function toCard(r: ResourceRecord) {
-  return {
-    slug: r.slug,
-    title: r.title,
-    description: r.description,
-    category: r.category,
-    size: r.size,
-    downloads: r.downloads,
-    previewUrl: r.previewUrl ?? null,
-    ownerUsername: r.ownerUsername,
-    ownerDisplayName: r.ownerDisplayName
-  }
-}
 
 const searchQuery = ref('')
 const filtered = computed(() => {
+  const items = data.value?.resources ?? []
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return items.value
-  return items.value.filter(r => [r.title, r.description].filter(Boolean).join(' ').toLowerCase().includes(q))
+  if (!q) return items
+  return items.filter(r => [r.title, r.description, ...r.tags].filter(Boolean).join(' ').toLowerCase().includes(q))
 })
 </script>
 
@@ -91,7 +39,7 @@ const filtered = computed(() => {
       <p v-if="def?.description" class="category-page__desc">{{ def.description }}</p>
     </header>
 
-    <input v-model="searchQuery" class="category-page__search" type="search" placeholder="Search in this category...">
+    <input v-model="searchQuery" class="category-page__search" type="search" placeholder="Search in this category…" aria-label="Search in this category">
 
     <p class="category-page__count">{{ filtered.length }} {{ filtered.length === 1 ? 'resource' : 'resources' }}</p>
 
@@ -100,16 +48,18 @@ const filtered = computed(() => {
     </div>
 
     <div v-else class="category-page__grid">
-      <ResourceCard v-for="r in filtered" :key="r.slug" :resource="toCard(r)" />
+      <ResourceCard v-for="r in filtered" :key="r.slug" :resource="r" />
     </div>
   </div>
 </template>
 
 <style scoped lang="scss">
 .category-page {
-  max-width: 1200px;
+  max-width: 78rem;
   margin: 0 auto;
   padding: 3rem 1.5rem 5rem;
+
+  @media (min-width: 768px) { padding-inline: 2rem; }
 }
 
 .category-page__back {
@@ -143,7 +93,7 @@ const filtered = computed(() => {
   color: inherit;
   font: inherit;
 
-  &:focus { outline: none; border-color: var(--color-accent, #8b5cf6); }
+  &:focus { outline: none; border-color: var(--line-strong); }
 }
 
 .category-page__count {

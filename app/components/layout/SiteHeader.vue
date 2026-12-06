@@ -13,7 +13,21 @@
         <span class="brand__label">Resources</span>
       </NuxtLink>
 
-      <nav class="nav" aria-label="Primary">
+      <button
+        type="button"
+        class="menu-toggle"
+        :aria-expanded="menuOpen"
+        aria-controls="primary-nav"
+        @click="menuOpen = !menuOpen"
+      >
+        <span class="visually-hidden">{{ menuOpen ? 'Close menu' : 'Open menu' }}</span>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+          <path v-if="!menuOpen" d="M4 7h16M4 12h16M4 17h16" />
+          <path v-else d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      </button>
+
+      <nav id="primary-nav" class="nav" :class="{ 'nav--open': menuOpen }" aria-label="Primary">
         <NuxtLink to="/browse" class="nav__link" active-class="nav__link--active">Browse</NuxtLink>
         <NuxtLink to="/about" class="nav__link" active-class="nav__link--active">About</NuxtLink>
         <NuxtLink to="/contact" class="nav__link" active-class="nav__link--active">Contact</NuxtLink>
@@ -40,12 +54,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const logoSrc = '/assets/images/logo/logo.png'
 
 const { user, refresh } = useTeamSession()
 const signingOut = ref(false)
+const menuOpen = ref(false)
+const route = useRoute()
+watch(() => route.fullPath, () => { menuOpen.value = false })
 
 const initial = computed(() => {
   const name = user.value?.displayName || user.value?.username || '?'
@@ -120,6 +137,22 @@ async function signOut(): Promise<void> {
   }
 }
 
+.menu-toggle {
+  display: none;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+
+  @media (max-width: 720px) {
+    display: grid;
+  }
+}
+
 .nav {
   display: flex;
   align-items: center;
@@ -128,6 +161,31 @@ async function signOut(): Promise<void> {
 
   @media (min-width: 768px) {
     gap: 1.5rem;
+  }
+
+  /* Small screens: the links move into a panel under the header. */
+  @media (max-width: 720px) {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0.5rem 1.5rem 1rem;
+    background: rgba(10, 10, 11, 0.98);
+    border-bottom: 1px solid var(--line);
+
+    &--open { display: flex; }
+
+    > * {
+      padding: 0.75rem 0;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+    }
+
+    > *:last-child { border-bottom: 0; }
   }
 }
 
@@ -181,9 +239,7 @@ async function signOut(): Promise<void> {
 }
 
 .nav__user-name {
-  @media (max-width: 720px) {
-    display: none;
-  }
+  min-width: 0;
 }
 
 .nav__signin {

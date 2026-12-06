@@ -1,142 +1,87 @@
 <script setup lang="ts">
-import { computed, ref, onMounted, watch } from 'vue'
-import { CATEGORY_DEFS } from '~~/shared/resource'
-import type { ResourceCategory, ResourceVisibility, ResourceStatus } from '~~/shared/resource'
+import { computed, ref, watch } from 'vue'
+import { CATEGORY_DEFS, RESOURCE_CATEGORIES } from '~~/shared/resource'
+import type { PublicResourceSummary } from '~~/shared/resource'
 import ResourceCard from '~/components/ui/ResourceCard.vue'
 
-interface ResourceRecord {
-  slug: string
-  title: string
-  description: string
-  category: ResourceCategory
-  size: number
-  downloads: number
-  visibility?: ResourceVisibility
-  status?: ResourceStatus
-  ownerUsername?: string
-  ownerDisplayName?: string
-  mimeType?: string
-  tags?: string[]
-  previewUrl?: string | null
-}
+useHead({ title: 'Browse' })
 
-useHead({ title: 'Browse :: Yannosay Resources' })
+const route = useRoute()
+const router = useRouter()
+const { authenticated } = useTeamSession()
 
-const { data: session } = useFetch<{ authenticated: boolean; user?: { username: string; role: string } }>(
-  '/api/auth/session',
-  { key: 'browse-session', default: () => ({ authenticated: false }) }
-)
+type LibraryMode = 'public' | 'team'
+type TeamFilter = 'all' | 'intern' | 'closed' | 'draft'
 
-const authenticated = computed(() => Boolean(session.value?.authenticated))
-
-type LibraryMode = 'public' | 'members'
-type MemberFilter = 'all' | 'intern' | 'closed'
-
-const libraryMode = ref<LibraryMode>('public')
-const memberFilter = ref<MemberFilter>('all')
+const libraryMode = ref<LibraryMode>(route.query.library === 'team' ? 'team' : 'public')
+const teamFilter = ref<TeamFilter>('all')
 const activeCategory = ref<string>('all')
-const searchQuery = ref<string>('')
+const searchQuery = ref<string>(typeof route.query.q === 'string' ? route.query.q : '')
 
-const { data: raw, pending } = await useFetch<unknown>('/api/public/resources')
-
-function extract(input: unknown): ResourceRecord[] {
-  let arr: unknown = input
-  if (arr && typeof arr === 'object' && !Array.isArray(arr) && 'resources' in arr) {
-    arr = (arr as { resources: unknown }).resources
-  }
-  if (!Array.isArray(arr)) return []
-  return (arr as Array<Record<string, unknown>>).map(r => ({
-    slug: String(r.slug ?? ''),
-    title: String(r.title ?? ''),
-    description: r.description != null ? String(r.description) : '',
-    category: (r.category != null ? String(r.category) : 'other') as ResourceCategory,
-    size: Number(r.size ?? 0),
-    downloads: Number(r.downloads ?? 0),
-    visibility: r.visibility as ResourceVisibility | undefined,
-    status: r.status as ResourceStatus | undefined,
-    ownerUsername: r.ownerUsername != null ? String(r.ownerUsername) : undefined,
-    ownerDisplayName: r.ownerDisplayName != null ? String(r.ownerDisplayName) : undefined,
-    mimeType: r.mimeType != null ? String(r.mimeType) : undefined,
-    tags: Array.isArray(r.tags) ? (r.tags as string[]) : [],
-    previewUrl: r.previewUrl != null ? String(r.previewUrl) : null
-  }))
-}
-
-const allResources = computed(() => extract(raw.value))
-
-const scoped = computed<ResourceRecord[]>(() => {
-  if (libraryMode.value === 'public') {
-    return allResources.value.filter(r => (r.visibility ?? 'general') === 'general' && (r.status ?? 'published') === 'published')
-  }
-  const base = allResources.value.filter(r => {
-    const v = r.visibility ?? 'general'
-    return v === 'intern' || v === 'closed'
-  })
-  if (memberFilter.value === 'all') return base
-  return base.filter(r => (r.visibility ?? 'general') === memberFilter.value)
-})
-
-const categories = computed(() =>
-  Object.entries(CATEGORY_DEFS as Record<string, { label?: string }>).map(([key, def]) => ({
-    value: key,
-    label: def?.label ?? key
-  }))
+const { data: publicData, pending: publicPending } = await useFetch<{ resources: PublicResourceSummary[] }>(
+  '/api/public/resources',
+  { key: 'browse-public', default: () => ({ resources: [] }) }
 )
 
-const filtered = computed<ResourceRecord[]>(() => {
+// Members-only items are fetched separately so the public list stays cacheable.
+const { data: teamData, pending: teamPending, execute: loadTeam } = useFetch<{ resources: PublicResourceSummary[] }>(
+  '/api/public/resources',
+  { key: 'browse-team', query: { scope: 'team' }, immediate: false, server: false, default: () => ({ resources: [] }) }
+)
+
+watch([authenticated, libraryMode], ([auth, mode]) => {
+  if (!auth && mode === 'team') libraryMode.value = 'public'
+  if (auth) void loadTeam()
+}, { immediate: true })
+
+watch([libraryMode, searchQuery], ([mode, q]) => {
+  const query: Record<string, string> = {}
+  if (mode === 'team') query.library = 'team'
+  if (q.trim()) query.q = q.trim()
+  void router.replace({ query })
+})
+
+const pending = computed(() => (libraryMode.value === 'team' ? teamPending.value : publicPending.value))
+const teamResources = computed(() => teamData.value?.resources ?? [])
+
+const scoped = computed<PublicResourceSummary[]>(() => {
+  if (libraryMode.value === 'public') return publicData.value?.resources ?? []
+  const base = teamResources.value
+  if (teamFilter.value === 'all') return base
+  if (teamFilter.value === 'draft') return base.filter(r => r.status !== 'published')
+  return base.filter(r => r.visibility === teamFilter.value)
+})
+
+const categories = RESOURCE_CATEGORIES.map(value => ({ value, label: CATEGORY_DEFS[value].label }))
+
+const filtered = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  return scoped.value.filter(r => {
+  return scoped.value.filter((r) => {
     if (activeCategory.value !== 'all' && r.category !== activeCategory.value) return false
-    if (q) {
-      const hay = [r.title, r.description, r.ownerUsername, ...(r.tags ?? [])].filter(Boolean).join(' ').toLowerCase()
-      if (!hay.includes(q)) return false
-    }
-    return true
+    if (!q) return true
+    return [r.title, r.description, r.ownerUsername, r.ownerDisplayName, ...r.tags]
+      .filter(Boolean).join(' ').toLowerCase().includes(q)
   })
 })
 
-const groupedByCategory = computed(() => {
-  const buckets = new Map<string, { category: string; label: string; resources: ResourceRecord[] }>()
-  for (const r of filtered.value) {
-    const cat = r.category || 'other'
-    if (!buckets.has(cat)) {
-      const def = (CATEGORY_DEFS as Record<string, { label?: string } | undefined>)[cat]
-      buckets.set(cat, { category: cat, label: def?.label ?? cat, resources: [] })
-    }
-    buckets.get(cat)!.resources.push(r)
-  }
-  const order = new Map<string, number>()
-  Object.keys(CATEGORY_DEFS).forEach((k, i) => order.set(k, i))
-  return Array.from(buckets.values()).sort((a, b) => (order.get(a.category) ?? 999) - (order.get(b.category) ?? 999))
+const categoryCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const r of scoped.value) counts.set(r.category, (counts.get(r.category) ?? 0) + 1)
+  return counts
 })
+
+const groupedByCategory = computed(() =>
+  RESOURCE_CATEGORIES
+    .map(category => ({
+      category,
+      label: CATEGORY_DEFS[category].label,
+      resources: filtered.value.filter(r => r.category === category)
+    }))
+    .filter(g => g.resources.length > 0)
+)
 
 const isGrouped = computed(() => activeCategory.value === 'all' && searchQuery.value.trim().length === 0)
-
-const memberCount = computed(() => allResources.value.filter(r => {
-  const v = r.visibility ?? 'general'
-  return v === 'intern' || v === 'closed'
-}).length)
-
-watch(authenticated, v => { if (!v && libraryMode.value === 'members') libraryMode.value = 'public' })
-onMounted(() => {
-  if (!authenticated.value && libraryMode.value === 'members') libraryMode.value = 'public'
-})
-
-function resourceToCard(r: ResourceRecord) {
-  return {
-    slug: r.slug,
-    title: r.title,
-    description: r.description,
-    category: r.category,
-    size: r.size,
-    downloads: r.downloads,
-    visibility: r.visibility,
-    status: r.status,
-    previewUrl: r.previewUrl ?? null,
-    ownerUsername: r.ownerUsername,
-    ownerDisplayName: r.ownerDisplayName
-  }
-}
+const teamCount = computed(() => teamResources.value.length)
 </script>
 
 <template>
@@ -145,7 +90,7 @@ function resourceToCard(r: ResourceRecord) {
       <div class="browse__heading">
         <h1>Browse</h1>
         <p v-if="libraryMode === 'public'">Public assets anyone can download.</p>
-        <p v-else>Member library. Intern and closed assets for internal use.</p>
+        <p v-else>Team library: internal, closed and unpublished resources you can access.</p>
       </div>
 
       <div class="browse__library-tabs" role="tablist">
@@ -168,45 +113,53 @@ function resourceToCard(r: ResourceRecord) {
           type="button"
           role="tab"
           class="library-tab"
-          :class="{ 'library-tab--active': libraryMode === 'members' }"
-          :aria-selected="libraryMode === 'members'"
-          @click="libraryMode = 'members'"
+          :class="{ 'library-tab--active': libraryMode === 'team' }"
+          :aria-selected="libraryMode === 'team'"
+          @click="libraryMode = 'team'"
         >
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" />
             <path d="M4 21a8 8 0 0 1 16 0" />
           </svg>
-          Member Library
-          <span v-if="memberCount > 0" class="library-tab__count">{{ memberCount }}</span>
+          Team library
+          <span v-if="teamCount > 0" class="library-tab__count">{{ teamCount }}</span>
         </button>
       </div>
     </header>
 
-    <div v-if="libraryMode === 'members' && authenticated" class="member-filters" role="tablist">
+    <div v-if="libraryMode === 'team' && authenticated" class="member-filters" role="tablist">
       <button
         type="button"
         role="tab"
         class="member-tab"
-        :class="{ 'member-tab--active': memberFilter === 'all' }"
-        :aria-selected="memberFilter === 'all'"
-        @click="memberFilter = 'all'"
+        :class="{ 'member-tab--active': teamFilter === 'all' }"
+        :aria-selected="teamFilter === 'all'"
+        @click="teamFilter = 'all'"
       >All</button>
       <button
         type="button"
         role="tab"
         class="member-tab"
-        :class="{ 'member-tab--active': memberFilter === 'intern' }"
-        :aria-selected="memberFilter === 'intern'"
-        @click="memberFilter = 'intern'"
-      >Intern</button>
+        :class="{ 'member-tab--active': teamFilter === 'intern' }"
+        :aria-selected="teamFilter === 'intern'"
+        @click="teamFilter = 'intern'"
+      >Internal</button>
       <button
         type="button"
         role="tab"
         class="member-tab"
-        :class="{ 'member-tab--active': memberFilter === 'closed' }"
-        :aria-selected="memberFilter === 'closed'"
-        @click="memberFilter = 'closed'"
+        :class="{ 'member-tab--active': teamFilter === 'closed' }"
+        :aria-selected="teamFilter === 'closed'"
+        @click="teamFilter = 'closed'"
       >Closed</button>
+      <button
+        type="button"
+        role="tab"
+        class="member-tab"
+        :class="{ 'member-tab--active': teamFilter === 'draft' }"
+        :aria-selected="teamFilter === 'draft'"
+        @click="teamFilter = 'draft'"
+      >Unpublished</button>
     </div>
 
     <div class="browse__controls">
@@ -242,7 +195,7 @@ function resourceToCard(r: ResourceRecord) {
           :class="{ 'browse__pill--active': activeCategory === c.value }"
           :aria-selected="activeCategory === c.value"
           @click="activeCategory = c.value"
-        >{{ c.label }}</button>
+        >{{ c.label }}<span v-if="categoryCounts.get(c.value)" class="browse__pill-count">{{ categoryCounts.get(c.value) }}</span></button>
       </div>
     </div>
 
@@ -252,11 +205,11 @@ function resourceToCard(r: ResourceRecord) {
 
     <div v-if="!pending && filtered.length === 0" class="browse__empty">
       <p class="browse__empty-title">
-        <template v-if="libraryMode === 'members'">No members-only assets in this view.</template>
+        <template v-if="libraryMode === 'team'">Nothing in the team library for this view.</template>
         <template v-else>No resources match</template>
       </p>
       <p class="browse__empty-text">
-        <template v-if="libraryMode === 'members'">Switch the filter or open a different category.</template>
+        <template v-if="libraryMode === 'team'">Switch the filter or open a different category.</template>
         <template v-else>Try a different category or clear your search.</template>
       </p>
     </div>
@@ -271,8 +224,9 @@ function resourceToCard(r: ResourceRecord) {
           <ResourceCard
             v-for="r in group.resources"
             :key="r.slug"
-            :resource="resourceToCard(r)"
-            :show-visibility-badge="libraryMode === 'members'"
+            :resource="r"
+            :show-visibility-badge="libraryMode === 'team'"
+            :show-status-badge="libraryMode === 'team'"
           />
         </div>
       </section>
@@ -282,8 +236,9 @@ function resourceToCard(r: ResourceRecord) {
       <ResourceCard
         v-for="r in filtered"
         :key="r.slug"
-        :resource="resourceToCard(r)"
-        :show-visibility-badge="libraryMode === 'members'"
+        :resource="r"
+        :show-visibility-badge="libraryMode === 'team'"
+            :show-status-badge="libraryMode === 'team'"
       />
     </div>
   </div>
@@ -291,9 +246,11 @@ function resourceToCard(r: ResourceRecord) {
 
 <style scoped lang="scss">
 .browse {
-  max-width: 1200px;
+  max-width: 78rem;
   margin: 0 auto;
   padding: 3rem 1.5rem 5rem;
+
+  @media (min-width: 768px) { padding-inline: 2rem; }
 }
 
 .browse__header {
@@ -415,7 +372,7 @@ function resourceToCard(r: ResourceRecord) {
 
   &:focus {
     outline: none;
-    border-color: var(--color-accent, #8b5cf6);
+    border-color: var(--line-strong);
   }
 }
 
@@ -446,6 +403,12 @@ function resourceToCard(r: ResourceRecord) {
     background: var(--color-fg, #e5e7eb);
     border-color: var(--color-fg, #e5e7eb);
   }
+}
+
+.browse__pill-count {
+  margin-left: 0.4rem;
+  font-size: 0.65rem;
+  opacity: 0.6;
 }
 
 .browse__count {

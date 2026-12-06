@@ -1,5 +1,5 @@
 import { USERNAME_PATTERN } from '~~/shared/user'
-import { verifyPassword } from '../../utils/auth/password'
+import { verifyPassword, verifyAgainstDummy } from '../../utils/auth/password'
 import { createSession } from '../../utils/auth/session'
 import { getUser, putUser, toSessionUser } from '../../utils/auth/users'
 import { getKV } from '../../utils/storage'
@@ -67,6 +67,9 @@ export default defineEventHandler(async (event) => {
 
   const user = await getUser(event, username)
   if (!user || user.disabled) {
+    // Spend the same PBKDF2 time as a real check so response timing does
+    // not reveal which usernames exist.
+    await verifyAgainstDummy(password)
     await bumpFailure(event, ipKey)
     await bumpFailure(event, userKey)
     throw createError({ statusCode: 401, statusMessage: 'Invalid credentials' })
@@ -82,7 +85,7 @@ export default defineEventHandler(async (event) => {
   await clearLimit(event, ipKey)
   await clearLimit(event, userKey)
 
-  await createSession(event, user.username, user.role, { rememberMe })
+  await createSession(event, user, { rememberMe })
   const now = new Date().toISOString()
   await putUser(event, { ...user, lastLoginAt: now, updatedAt: now })
 

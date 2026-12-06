@@ -1,84 +1,24 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CATEGORY_DEFS } from '~~/shared/resource'
-import type { ResourceCategory, ResourceVisibility, ResourceStatus } from '~~/shared/resource'
+import { CATEGORY_DEFS, RESOURCE_CATEGORIES } from '~~/shared/resource'
+import type { PublicResourceSummary } from '~~/shared/resource'
 import ResourceCard from '~/components/ui/ResourceCard.vue'
 import PillButton from '~/components/ui/PillButton.vue'
 
-interface ResourceRecord {
-  slug: string
-  title: string
-  description: string
-  category: ResourceCategory
-  size: number
-  downloads: number
-  visibility?: ResourceVisibility
-  status?: ResourceStatus
-  ownerUsername?: string
-  ownerDisplayName?: string
-  mimeType?: string
-  tags?: string[]
-  previewUrl?: string | null
-}
+useHead({ title: 'Free production assets', titleTemplate: '%s | Yannosay Resources' })
 
-useHead({ title: 'Yannosay Resources' })
-
-const { data: rawRecent } = await useFetch<unknown>('/api/public/resources')
-
-function extract(input: unknown): ResourceRecord[] {
-  let arr: unknown = input
-  if (arr && typeof arr === 'object' && !Array.isArray(arr) && 'resources' in arr) {
-    arr = (arr as { resources: unknown }).resources
-  }
-  if (!Array.isArray(arr)) return []
-  return (arr as Array<Record<string, unknown>>).map(r => ({
-    slug: String(r.slug ?? ''),
-    title: String(r.title ?? ''),
-    description: r.description != null ? String(r.description) : '',
-    category: (r.category != null ? String(r.category) : 'other') as ResourceCategory,
-    size: Number(r.size ?? 0),
-    downloads: Number(r.downloads ?? 0),
-    visibility: r.visibility as ResourceVisibility | undefined,
-    status: r.status as ResourceStatus | undefined,
-    ownerUsername: r.ownerUsername != null ? String(r.ownerUsername) : undefined,
-    ownerDisplayName: r.ownerDisplayName != null ? String(r.ownerDisplayName) : undefined,
-    mimeType: r.mimeType != null ? String(r.mimeType) : undefined,
-    tags: Array.isArray(r.tags) ? (r.tags as string[]) : [],
-    previewUrl: r.previewUrl != null ? String(r.previewUrl) : null
-  }))
-}
-
-const recent = computed<ResourceRecord[]>(() => {
-  const all = extract(rawRecent.value)
-  return all
-    .filter(r => (r.visibility ?? 'general') === 'general')
-    .filter(r => (r.status ?? 'published') === 'published')
-    .slice(0, 6)
+const { data } = await useFetch<{ resources: PublicResourceSummary[] }>('/api/public/resources', {
+  key: 'home-recent',
+  query: { limit: 6 },
+  default: () => ({ resources: [] })
 })
 
-const categories = computed(() =>
-  Object.entries(CATEGORY_DEFS as Record<string, { label?: string; description?: string }>).map(
-    ([key, def]) => ({
-      value: key,
-      label: def?.label ?? key,
-      description: def?.description ?? ''
-    })
-  )
-)
-
-function toCard(r: ResourceRecord) {
-  return {
-    slug: r.slug,
-    title: r.title,
-    description: r.description,
-    category: r.category,
-    size: r.size,
-    downloads: r.downloads,
-    previewUrl: r.previewUrl ?? null,
-    ownerUsername: r.ownerUsername,
-    ownerDisplayName: r.ownerDisplayName
-  }
-}
+const recent = computed(() => data.value?.resources ?? [])
+const categories = RESOURCE_CATEGORIES.map(value => ({
+  value,
+  label: CATEGORY_DEFS[value].label,
+  description: CATEGORY_DEFS[value].description
+}))
 </script>
 
 <template>
@@ -105,7 +45,7 @@ function toCard(r: ResourceRecord) {
       </div>
 
       <div v-else class="home__grid">
-        <ResourceCard v-for="r in recent" :key="r.slug" :resource="toCard(r)" />
+        <ResourceCard v-for="r in recent" :key="r.slug" :resource="r" />
       </div>
     </section>
 
@@ -131,9 +71,11 @@ function toCard(r: ResourceRecord) {
 
 <style scoped lang="scss">
 .home {
-  max-width: 1200px;
+  max-width: 78rem;
   margin: 0 auto;
   padding: 4rem 1.5rem 6rem;
+
+  @media (min-width: 768px) { padding-inline: 2rem; }
 
   &__hero {
     text-align: center;
@@ -228,8 +170,8 @@ function toCard(r: ResourceRecord) {
     transition: border-color 120ms, transform 120ms;
 
     &:hover {
-      border-color: var(--color-accent, #8b5cf6);
-      transform: translateY(-2px);
+      border-color: var(--line-strong);
+      background: var(--bg-hover);
     }
   }
 
