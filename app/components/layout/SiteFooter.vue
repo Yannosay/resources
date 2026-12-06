@@ -25,13 +25,11 @@ const socials: Array<{ id: SocialId; label: string; href: string }> = [
     <div class="container">
       <div class="footer__top">
         <div class="footer__brand">
-          <a href="https://yannosay.com" class="footer__logo" aria-label="Yannosay Productions">
-            <img src="/assets/images/logo/yp_logo_full.svg" alt="" width="2071" height="115" decoding="async" loading="lazy">
-          </a>
-          <p class="footer__policy">
-            Free assets, made by people. Generative AI has no place in our art, music, video or writing.
-            <a href="https://yannosay.com/ai" class="footer__inline">Read our AI policy</a>
-          </p>
+          <NuxtLink to="/" class="footer__logo" aria-label="Yannosay Resources, home">
+            <img src="/assets/images/logo/yp_logo_default.png" alt="" width="28" height="28" decoding="async" loading="lazy">
+            <span>Resources</span>
+          </NuxtLink>
+          <p class="footer__policy">Free assets published by Yannosay Productions.</p>
         </div>
 
         <ul class="footer__links" role="list">
@@ -75,12 +73,15 @@ const socials: Array<{ id: SocialId; label: string; href: string }> = [
   }
 
   &__logo {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.95rem;
+    letter-spacing: -0.01em;
 
     img {
-      display: block;
-      width: min(18rem, 70vw);
-      height: auto;
+      width: auto;
+      height: 1.5rem;
     }
   }
 
@@ -91,12 +92,6 @@ const socials: Array<{ id: SocialId; label: string; href: string }> = [
     font-weight: 300;
     line-height: 1.8;
     color: var(--fg-muted);
-  }
-
-  &__inline {
-    color: var(--fg);
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
 
   &__links {
