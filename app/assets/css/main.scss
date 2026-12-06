@@ -44,18 +44,22 @@
 }
 
 :root {
+  /* Yannosay Productions design tokens (shared with yannosay.com). */
   --bg: #0a0a0b;
-  --bg-elevated: #141416;
+  --fg: #f5f5f6;
+  --surface: #101012;
+  --surface-2: #161619;
+  --bg-elevated: var(--surface);
   --bg-hover: rgba(245, 245, 246, 0.04);
 
-  --fg: #f5f5f6;
-  --fg-muted: rgba(245, 245, 246, 0.55);
-  --fg-dim: rgba(245, 245, 246, 0.35);
+  --fg-muted: rgba(245, 245, 246, 0.62);
+  --fg-dim: rgba(245, 245, 246, 0.4);
 
-  --line: rgba(245, 245, 246, 0.08);
-  --line-strong: rgba(245, 245, 246, 0.15);
+  --line: rgba(245, 245, 246, 0.09);
+  --line-strong: rgba(245, 245, 246, 0.18);
 
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
   --font-sans: 'Unbounded', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
@@ -64,16 +68,15 @@
   --success: #6ee7b7;
   --warning: #fbbf24;
 
-  --radius-sm: 6px;
-  --radius: 10px;
-  --radius-lg: 14px;
+  --radius-sm: 0.5rem;
+  --radius: 0.75rem;
+  --radius-lg: 1rem;
 
-  /*
-   * Aliases. Parts of the app were written against a second token set
-   * (--color-*, --white, --accent ...) that was never defined, so those
-   * components fell back to hard-coded purple/grey values. Every alias
-   * resolves to the brand palette above; do not give them their own values.
-   */
+  --header-h: 4.25rem;
+  --container: 80rem;
+  --gutter: 2rem;
+
+  /* Aliases used by older components; all resolve to the tokens above. */
   --black: var(--bg);
   --white: var(--fg);
   --muted: var(--fg-muted);
@@ -82,21 +85,25 @@
   --accent-soft: rgba(245, 245, 246, 0.85);
 
   --color-bg: var(--bg);
-  --color-surface: var(--bg-elevated);
-  --color-surface-2: #1a1a1d;
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
   --color-border: var(--line);
   --color-border-strong: var(--line-strong);
   --color-fg: var(--fg);
   --color-fg-muted: var(--fg-muted);
   --color-fg-subtle: var(--fg-dim);
   --color-accent: var(--fg);
-  --color-accent-hover: rgba(245, 245, 246, 0.85);
+  --color-accent-hover: #ffffff;
   --color-on-accent: var(--bg);
   --color-danger: var(--danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
 
   color-scheme: dark;
+
+  @media (max-width: 640px) {
+    --gutter: 1.25rem;
+  }
 }
 
 *,
@@ -112,6 +119,7 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--header-h) + 1rem);
 }
 
 html,
@@ -142,6 +150,66 @@ h4 {
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.15;
+}
+
+html.menu-open {
+  overflow: hidden;
+}
+
+.container {
+  width: 100%;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+/*
+ * Display headings: heavy, tight, ending in a period. An <em> inside renders
+ * light and muted, as on yannosay.com.
+ */
+.display {
+  font-weight: 900;
+  font-size: clamp(2.4rem, 6vw, 4.5rem);
+  letter-spacing: -0.045em;
+  line-height: 0.98;
+  overflow-wrap: anywhere;
+
+  em {
+    font-style: normal;
+    font-weight: 200;
+    color: var(--fg-muted);
+  }
+
+  &--section {
+    font-size: clamp(1.7rem, 3.6vw, 2.6rem);
+    letter-spacing: -0.035em;
+    line-height: 1.02;
+  }
+}
+
+.lede {
+  max-width: 54ch;
+  font-size: clamp(0.85rem, 1.4vw, 0.95rem);
+  font-weight: 300;
+  line-height: 1.8;
+  color: var(--fg-muted);
+}
+
+.surface {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+
+html.js-reveal-ready .reveal {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.7s var(--ease), transform 0.7s var(--ease-out);
+}
+
+html.js-reveal-ready .reveal-visible {
+  opacity: 1;
+  transform: none;
 }
 
 ::selection {
@@ -210,6 +278,11 @@ textarea {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html.js-reveal-ready .reveal {
+    opacity: 1;
+    transform: none;
+  }
+
   *,
   *::before,
   *::after {

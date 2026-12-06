@@ -218,11 +218,9 @@ onBeforeUnmount(() => controller?.abort())
 }
 
 .media__title {
-  font-size: 0.68rem;
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--fg-dim);
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .media__meta { font-family: var(--font-mono); font-size: 0.68rem; color: var(--fg-muted); }

@@ -2,7 +2,6 @@
   <section class="contact">
     <div class="contact__container">
       <PageHeader
-        eyebrow="Contact"
         title="Get in touch"
         lede="Questions, takedown requests, or collaboration — pick the channel that fits."
       />

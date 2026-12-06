@@ -51,20 +51,8 @@ export function sanitizeRelativePath(input: string): string {
   return (parts.join('/').slice(0, 400) || 'file')
 }
 
-export function fileKeyFor(slug: string, index: number, originalPath: string): string {
-  const name = sanitizeSegment(originalPath)
-  return `${assetPrefixFor(slug)}/files/${index}-${name}`
-}
 
-export function coverKeyFor(slug: string, originalName: string): string {
-  const name = sanitizeSegment(originalName)
-  return `${assetPrefixFor(slug)}/cover/${name}`
-}
 
-export function extensionOf(name: string): string {
-  const m = /\.([A-Za-z0-9]{1,12})$/.exec(name)
-  return m && m[1] ? m[1].toLowerCase() : ''
-}
 
 export function shouldDeflate(mimeType: string): boolean {
   const m = mimeType.toLowerCase()
@@ -251,9 +239,6 @@ export function findFileByPath(files: ResolvedFile[], requested: string): Resolv
   return byName.length === 1 ? byName[0]! : null
 }
 
-export function contentTypeFor(path: string): string {
-  return fileTypeFor(path).mime
-}
 
 
 /* ------------------------------------------------------------------ */

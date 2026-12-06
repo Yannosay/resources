@@ -1,109 +1,92 @@
 <script setup lang="ts">
-/**
- * PillButton -- rounded call-to-action.
- *
- *   to="/path"    -> <RouterLink>  (SPA navigation)
- *   href="..."    -> <a>           (external / full page load)
- *   neither       -> <button>
- *
- * RouterLink is imported explicitly because nuxt.config.ts sets
- * `components: false`, so no component auto-resolution is guaranteed.
- */
-import { RouterLink } from 'vue-router'
+import { computed } from 'vue'
 
-withDefaults(
-  defineProps<{
-    to?: string
-    href?: string
-    type?: 'button' | 'submit' | 'reset'
-    disabled?: boolean
-    variant?: 'default' | 'ghost'
-    size?: 'sm' | 'md' | 'lg'
-  }>(),
-  {
-    type: 'button',
-    variant: 'default',
-    size: 'md',
-  }
-)
+const props = withDefaults(defineProps<{
+  to?: string
+  href?: string
+  variant?: 'ghost' | 'filled'
+  size?: 'md' | 'sm'
+  type?: 'button' | 'submit'
+  disabled?: boolean
+  download?: boolean
+}>(), {
+  variant: 'ghost',
+  size: 'md',
+  type: 'button'
+})
+
+const isExternal = computed(() => Boolean(props.href && /^https?:\/\//.test(props.href)))
+const classes = computed(() => ['pill', `pill--${props.variant}`, `pill--${props.size}`])
 </script>
 
 <template>
-  <RouterLink
-    v-if="to"
-    :to="to"
-    class="pill-button"
-    :class="[`pill-button--${variant}`, `pill-button--${size}`]"
-  >
+  <NuxtLink v-if="to" :to="to" :class="classes">
     <slot />
-  </RouterLink>
+  </NuxtLink>
   <a
     v-else-if="href"
     :href="href"
-    class="pill-button"
-    :class="[`pill-button--${variant}`, `pill-button--${size}`]"
+    :class="classes"
+    :download="download || undefined"
+    :target="isExternal ? '_blank' : undefined"
+    :rel="isExternal ? 'noopener noreferrer' : undefined"
   >
     <slot />
   </a>
-  <button
-    v-else
-    :type="type"
-    :disabled="disabled"
-    class="pill-button"
-    :class="[`pill-button--${variant}`, `pill-button--${size}`]"
-  >
+  <button v-else :type="type" :class="classes" :disabled="disabled">
     <slot />
   </button>
 </template>
 
-<style scoped lang="scss">
-.pill-button {
+<style scoped>
+.pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1.5rem;
-  font: inherit;
-  font-weight: 500;
-  line-height: 1;
-  text-decoration: none;
-  color: inherit;
-  background: transparent;
-  border: 1px solid var(--color-border-strong, #404040);
+  gap: 0.55rem;
+  padding: 0.8rem 1.4rem;
   border-radius: 999px;
+  font-family: inherit;
+  font-size: 0.66rem;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
-  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  user-select: none;
+  transition: background-color 0.2s var(--ease), border-color 0.2s var(--ease), color 0.2s var(--ease), transform 0.15s var(--ease);
+}
 
-  &:hover:not(:disabled) {
-    background: var(--color-surface-2, #141414);
-    border-color: var(--color-fg-muted, #a3a3a3);
-  }
+.pill:active:not(:disabled) { transform: scale(0.97); }
 
-  &:active:not(:disabled) {
-    transform: translateY(1px);
-  }
+.pill:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
 
-  &:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
+.pill--sm {
+  padding: 0.55rem 1rem;
+  font-size: 0.6rem;
+}
 
-  &--ghost {
-    border-color: transparent;
+.pill--ghost {
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid var(--line-strong);
+}
 
-    &:hover:not(:disabled) {
-      background: var(--color-surface-2, #141414);
-    }
-  }
+.pill--ghost:hover:not(:disabled) { border-color: var(--fg); }
 
-  &--sm {
-    padding: 0.5rem 1rem;
-    font-size: 0.875rem;
-  }
+.pill--filled {
+  background: var(--fg);
+  color: var(--bg);
+  border: 1px solid var(--fg);
+}
 
-  &--lg {
-    padding: 1rem 2rem;
-    font-size: 1.125rem;
-  }
+.pill--filled:hover:not(:disabled) { background: #ffffff; }
+
+@media (prefers-reduced-motion: reduce) {
+  .pill:active:not(:disabled) { transform: none; }
 }
 </style>

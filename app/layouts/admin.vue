@@ -4,11 +4,11 @@
       <div class="admin-header__inner">
         <NuxtLink to="/admin" class="admin-header__brand" aria-label="Yannosay Resources team">
           <img
-            src="/assets/images/logo/logo.png"
+            src="/assets/images/logo/yp_logo_default.png"
             alt="Yannosay"
             class="admin-header__logo"
-            width="120"
-            height="28"
+            width="32"
+            height="32"
             decoding="async"
           >
           <span class="admin-header__divider" aria-hidden="true" />

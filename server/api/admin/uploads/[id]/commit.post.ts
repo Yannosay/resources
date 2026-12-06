@@ -1,10 +1,10 @@
-import { CATEGORY_DEFS, extensionOfName } from '~~/shared/resource'
+import { CATEGORY_DEFS, extensionOfName, parseTags } from '~~/shared/resource'
 import { requireSession } from '../../../../utils/auth/session'
 import { getStorage } from '../../../../utils/storage'
 import { getResourceRecord, putResourceRecord, type ResourceRecord } from '../../../../utils/resource-store'
 import { assetPrefixFor, readManifest, writeManifest, type ManifestFile, type UploadKind } from '../../../../utils/resource-files'
-import { sanitizeMultiline, sanitizePlain, sanitizeTags } from '../../../../utils/text'
-import { validateLicense, validateMetadata, validateStatus, validateVisibility } from '../../../../utils/validation'
+import { sanitizeMultiline, sanitizePlain } from '../../../../utils/text'
+import { assertValidDraft, validateLicense, validateMetadata, validateStatus, validateVisibility } from '../../../../utils/validation'
 import { deleteUploadSession, discardUploadedObjects, loadUploadSession } from '../../../../utils/upload-session'
 import { recordAudit } from '../../../../utils/audit'
 
@@ -49,9 +49,15 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 409, statusMessage: 'That slug was taken while you were uploading' })
     }
     const body = await readBody<Record<string, unknown>>(event)
+    // Checked before anything is written, so an invalid form never creates a resource.
+    assertValidDraft(upload.category, {
+      title: body?.title, description: body?.description, visibility: body?.visibility,
+      status: body?.status, license: body?.license, tags: body?.tags,
+      attribution: body?.attribution, metadata: body?.metadata
+    })
     const title = sanitizePlain(body?.title, 200)
     if (!title) throw createError({ statusCode: 422, statusMessage: 'Title is required' })
-    const status = validateStatus(body?.status ?? 'draft')
+    const status = validateStatus(body?.status)
 
     await writeManifest(event, {
       version: 1, slug: upload.slug, uploadKind, primaryIndex: 0,
@@ -62,10 +68,10 @@ export default defineEventHandler(async (event) => {
       title,
       description: sanitizeMultiline(body?.description ?? '', 2000),
       category: upload.category,
-      visibility: validateVisibility(body?.visibility ?? 'closed'),
+      visibility: validateVisibility(body?.visibility),
       status,
-      license: validateLicense(body?.license ?? 'All Rights Reserved'),
-      tags: sanitizeTags(Array.isArray(body?.tags) ? body.tags : String(body?.tags ?? '').split(',')),
+      license: validateLicense(body?.license),
+      tags: parseTags(body?.tags),
       attribution: sanitizeMultiline(body?.attribution ?? '', 1000),
       metadata: validateMetadata(upload.category, body?.metadata),
       size: totalSize,

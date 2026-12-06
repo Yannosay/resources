@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { CATEGORY_DEFS, isResourceCategory } from '~~/shared/resource'
 import type { PublicResourceSummary } from '~~/shared/resource'
 import ResourceCard from '~/components/ui/ResourceCard.vue'
+import CategoryIcon from '~/components/ui/CategoryIcon.vue'
 
 const route = useRoute()
 const categoryKey = computed(() => String(route.params.category ?? ''))
@@ -12,6 +13,7 @@ if (!isResourceCategory(categoryKey.value)) {
 }
 
 const def = computed(() => (isResourceCategory(categoryKey.value) ? CATEGORY_DEFS[categoryKey.value] : null))
+const categoryValue = computed(() => (isResourceCategory(categoryKey.value) ? categoryKey.value : 'other'))
 
 useHead(() => ({ title: `${def.value?.label ?? 'Category'} · Browse` }))
 useSeoMeta({ description: () => def.value?.description ?? '' })
@@ -32,85 +34,111 @@ const filtered = computed(() => {
 </script>
 
 <template>
-  <div class="category-page">
-    <header class="category-page__head">
-      <NuxtLink to="/browse" class="category-page__back">&larr; All categories</NuxtLink>
-      <h1 class="category-page__title">{{ def?.label ?? categoryKey }}</h1>
-      <p v-if="def?.description" class="category-page__desc">{{ def.description }}</p>
+  <div class="container page">
+    <nav class="crumbs" aria-label="Breadcrumb">
+      <NuxtLink to="/browse">Library</NuxtLink>
+      <span aria-hidden="true">/</span>
+      <span>{{ def?.label }}</span>
+    </nav>
+
+    <header class="head">
+      <span class="head__icon" aria-hidden="true"><CategoryIcon :category="categoryValue" :size="26" /></span>
+      <h1 class="display">{{ def?.label }}<em>.</em></h1>
+      <p class="lede">{{ def?.description }}.</p>
     </header>
 
-    <input v-model="searchQuery" class="category-page__search" type="search" placeholder="Search in this category…" aria-label="Search in this category">
-
-    <p class="category-page__count">{{ filtered.length }} {{ filtered.length === 1 ? 'resource' : 'resources' }}</p>
-
-    <div v-if="filtered.length === 0" class="category-page__empty">
-      <p>Nothing here yet.</p>
+    <div class="search">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+      <label for="cat-search" class="visually-hidden">Search in {{ def?.label }}</label>
+      <input id="cat-search" v-model="searchQuery" type="search" :placeholder="`Search ${def?.label.toLowerCase()}`" autocomplete="off">
     </div>
 
-    <div v-else class="category-page__grid">
+    <p class="count">{{ filtered.length }} {{ filtered.length === 1 ? 'resource' : 'resources' }}</p>
+
+    <div v-if="filtered.length === 0" class="empty">
+      <p class="empty__title">{{ searchQuery ? 'Nothing matches.' : 'Nothing here yet.' }}</p>
+      <NuxtLink to="/browse" class="empty__link">Browse the whole library &rarr;</NuxtLink>
+    </div>
+
+    <div v-else class="grid">
       <ResourceCard v-for="r in filtered" :key="r.slug" :resource="r" />
     </div>
   </div>
 </template>
 
 <style scoped lang="scss">
-.category-page {
-  max-width: 78rem;
-  margin: 0 auto;
-  padding: 3rem 1.5rem 5rem;
-
-  @media (min-width: 768px) { padding-inline: 2rem; }
+.page {
+  padding-top: clamp(2.5rem, 6vw, 4rem);
+  padding-bottom: 6rem;
 }
 
-.category-page__back {
-  display: inline-block;
-  margin-bottom: 12px;
-  font-size: 13px;
-  color: var(--color-fg-muted, #a3a3a3);
-  text-decoration: none;
+.crumbs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 2.5rem;
+  font-size: 0.7rem;
+  color: var(--fg-dim);
 
-  &:hover { color: var(--color-fg, #e5e7eb); }
+  a { color: var(--fg-muted); }
+  a:hover { color: var(--fg); }
 }
 
-.category-page__title {
-  margin: 0 0 6px;
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin-bottom: 2.5rem;
+
+  &__icon { opacity: 0.8; }
 }
 
-.category-page__desc {
-  margin: 0 0 24px;
-  color: var(--color-fg-muted, #a3a3a3);
+.search {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+
+  &:focus-within { border-color: var(--fg); }
+  svg { flex-shrink: 0; color: var(--fg-dim); }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.85rem 0;
+    font-size: 0.8rem;
+    background: transparent;
+    border: 0;
+    outline: none;
+
+    &::placeholder { color: var(--fg-dim); }
+  }
 }
 
-.category-page__search {
-  width: 100%;
-  padding: 10px 14px;
-  background: var(--color-surface-2, #1a1a1a);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 10px;
-  color: inherit;
-  font: inherit;
-
-  &:focus { outline: none; border-color: var(--line-strong); }
+.count {
+  margin: 2rem 0 1rem;
+  font-size: 0.68rem;
+  color: var(--fg-dim);
 }
 
-.category-page__count {
-  margin: 20px 0 16px;
-  font-size: 13px;
-  color: var(--color-fg-muted, #a3a3a3);
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 3rem 0;
+  border-top: 1px solid var(--line);
+
+  &__title { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
+  &__link { font-size: 0.75rem; color: var(--fg-muted); }
+  &__link:hover { color: var(--fg); }
 }
 
-.category-page__empty {
-  margin: 60px 0;
-  text-align: center;
-  color: var(--color-fg-muted, #a3a3a3);
-}
-
-.category-page__grid {
+.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 1.25rem;
 }
 </style>

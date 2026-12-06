@@ -62,13 +62,28 @@ function wav(seconds = 1, rate = 8000) {
 const evilSvg = strToU8('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.cookie)</script></svg>')
 const zip = zipSync({ 'src/main.ts': strToU8('export const a = 1\n'), 'README.md': strToU8('# Hi\n') })
 
+// Fixture metadata that each category requires.
+const REQUIRED_META = { images: { altText: 'Test image' }, code: { language: 'TypeScript' } }
+
+/** Create a resource through the real upload flow: declare, stream each file, commit. */
 async function upload(slug, category, visibility, files, status = 'published') {
-  const form = new FormData()
-  for (const [name, data, type] of files) form.append('files', new Blob([data], { type }), name)
-  Object.entries({ slug, title: `Test ${slug}`, category, visibility, status, license: 'CC0 1.0', description: 'desc', tags: 'a,b' })
-    .forEach(([k, v]) => form.append(k, v))
-  const r = await req('/api/admin/resources', { method: 'POST', headers: { ...ORIGIN, cookie: admin }, body: form })
-  check(`upload ${slug}`, r.status === 200 || r.status === 409, `status ${r.status} ${r.status >= 400 && r.status !== 409 ? await r.text() : ''}`)
+  const headers = { ...ORIGIN, cookie: admin, 'content-type': 'application/json' }
+  let r = await req('/api/admin/uploads', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ purpose: 'create', slug, category, files: files.map(([name, data]) => ({ path: name, size: data.byteLength })) })
+  })
+  if (r.status === 409) { check(`upload ${slug}`, true, 'already exists'); return }
+  const start = await r.json()
+  for (const [i, [, data, type]] of files.entries()) {
+    await req(`/api/admin/uploads/${start.uploadId}/${i}`, { method: 'PUT', headers: { ...ORIGIN, cookie: admin, 'content-type': type }, body: data })
+  }
+  r = await req(`/api/admin/uploads/${start.uploadId}/commit`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ title: `Test ${slug}`, description: 'desc', visibility, status, license: 'CC0 1.0', tags: 'a,b', metadata: REQUIRED_META[category] ?? {} })
+  })
+  check(`upload ${slug}`, r.status === 200, `status ${r.status} ${r.status >= 400 ? await r.text() : ''}`)
 }
 
 await upload('pub-image', 'images', 'general', [['photo.png', png, 'image/png']])
@@ -220,7 +235,7 @@ for (let n = 1; n <= 3; n++) {
 }
 res = await req(`/api/admin/uploads/${st.json.uploadId}/0/complete`, { method: 'POST', headers: J, body: JSON.stringify({ parts }) })
 check('multipart complete', res.status === 200, String(res.status))
-res = await req(`/api/admin/uploads/${st.json.uploadId}/commit`, { method: 'POST', headers: J, body: JSON.stringify({ title: 'Clip', visibility: 'general', status: 'published' }) })
+res = await req(`/api/admin/uploads/${st.json.uploadId}/commit`, { method: 'POST', headers: J, body: JSON.stringify({ title: 'Clip', visibility: 'general', status: 'published', license: 'CC0 1.0' }) })
 check('multipart commit', res.status === 200)
 res = await req(`/f/${vidSlug}/clip.mp4`, { headers: { Range: `bytes=${bigSize - 4096 * 2}-` } })
 const tail = new Uint8Array(await res.arrayBuffer())
@@ -276,6 +291,47 @@ check('anonymous cannot scan storage', (await req('/api/admin/maintenance/storag
 const scan = await (await req('/api/admin/maintenance/storage', { headers: { cookie: rotated } })).json()
 check('storage scan reports', typeof scan.scanned === 'number' && scan.scanned > 0 && typeof scan.orphanCount === 'number', JSON.stringify(scan).slice(0, 120))
 check('fresh objects are never orphans', scan.orphanCount === 0)
+
+// Required fields are enforced by the server, not just the form
+{
+  const J2 = { ...ORIGIN, cookie: rotated, 'content-type': 'application/json' }
+  const mk = async (slug, category) => {
+    const r = await req('/api/admin/uploads', { method: 'POST', headers: J2, body: JSON.stringify({ purpose: 'create', slug, category, files: [{ path: category === 'code' ? 'a.ts' : 'a.txt', size: 3 }] }) })
+    const j = await r.json()
+    await putBytes(`/api/admin/uploads/${j.uploadId}/0`, strToU8('abc'))
+    return j.uploadId
+  }
+  const commit = (id, body) => req(`/api/admin/uploads/${id}/commit`, { method: 'POST', headers: J2, body: JSON.stringify(body) })
+  const base = { title: 'Valid', visibility: 'general', status: 'published', license: 'MIT' }
+
+  let id = await mk(`v-code-${RUN}`, 'code')
+  let r = await commit(id, base)
+  let body = await r.json()
+  check('missing required category field rejected', r.status === 422 && body.data?.fields?.['metadata.language'] === 'Language is required.', JSON.stringify(body).slice(0, 160))
+  r = await commit(id, { ...base, visibility: undefined, metadata: { language: 'Go' } })
+  body = await r.json()
+  check('missing visibility rejected', r.status === 422 && Boolean(body.data?.fields?.visibility))
+  r = await commit(id, { ...base, license: 'CC BY 4.0', metadata: { language: 'Go' } })
+  body = await r.json()
+  check('CC BY without attribution rejected', r.status === 422 && Boolean(body.data?.fields?.attribution))
+  r = await commit(id, { ...base, metadata: { language: 'Go' } })
+  check('valid draft accepted after fixes', r.status === 200, String(r.status))
+  check('resource exists only after the valid commit', (await req(`/api/public/resources/v-code-${RUN}`)).status === 200)
+
+  r = await req(`/api/admin/resources/v-code-${RUN}`, { method: 'PATCH', headers: J2, body: JSON.stringify({ title: '   ' }) })
+  body = await r.json()
+  check('edit cannot clear a required title', r.status === 422 && Boolean(body.data?.fields?.title))
+  r = await req(`/api/admin/resources/v-code-${RUN}`, { method: 'PATCH', headers: J2, body: JSON.stringify({ metadata: { language: '' } }) })
+  check('edit cannot clear a required category field', r.status === 422)
+  await req(`/api/admin/resources/v-code-${RUN}`, { method: 'DELETE', headers: { ...ORIGIN, cookie: rotated } })
+
+  const taken = await (await req('/api/admin/slugs/pub-image', { headers: { cookie: rotated } })).json()
+  const free = await (await req(`/api/admin/slugs/free-${RUN}`, { headers: { cookie: rotated } })).json()
+  const invalid = await (await req('/api/admin/slugs/bad--slug-', { headers: { cookie: rotated } })).json()
+  check('slug check: taken / free / invalid', taken.available === false && free.available === true && invalid.available === false && Boolean(invalid.reason))
+  check('slug check needs a session', (await req(`/api/admin/slugs/free-${RUN}`)).status === 401)
+  check('legacy one-shot upload endpoint is gone', [404, 405].includes((await req('/api/admin/resources', { method: 'POST', headers: { ...ORIGIN, cookie: rotated }, body: new FormData() })).status))
+}
 
 // Clean up created resources so reruns stay fast.
 for (const slug of [codeSlug, vidSlug]) await req(`/api/admin/resources/${slug}`, { method: 'DELETE', headers: { ...ORIGIN, cookie: rotated } })
