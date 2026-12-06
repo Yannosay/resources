@@ -1,6 +1,6 @@
 <template>
   <header class="page-header">
-    <h1 class="display">{{ title }}<em v-if="!/[.!?]$/.test(title)">.</em></h1>
+    <h1 class="display">{{ title }}</h1>
     <p v-if="lede" class="lede">{{ lede }}</p>
     <div v-if="$slots.actions" class="page-header__actions">
       <slot name="actions" />

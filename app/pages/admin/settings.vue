@@ -17,10 +17,13 @@
             ref="avatarInput"
             type="file"
             accept="image/png,image/jpeg,image/webp,image/gif"
-            class="settings__file"
+            hidden
             :disabled="uploadingAvatar"
             @change="uploadAvatar"
           >
+          <PillButton size="sm" class="settings__file-btn" :disabled="uploadingAvatar" @click="avatarInput?.click()">
+            {{ uploadingAvatar ? 'Uploading…' : 'Change avatar' }}
+          </PillButton>
           <p class="settings__help">PNG, JPEG, WebP, or GIF. Max 2 MB.</p>
           <p v-if="avatarMessage" :class="['settings__msg', avatarError ? 'settings__msg--error' : 'settings__msg--ok']">
             {{ avatarMessage }}
@@ -38,10 +41,13 @@
         ref="bannerInput"
         type="file"
         accept="image/png,image/jpeg,image/webp,image/gif"
-        class="settings__file"
+        hidden
         :disabled="uploadingBanner"
         @change="uploadBanner"
       >
+      <PillButton size="sm" class="settings__file-btn settings__banner-btn" :disabled="uploadingBanner" @click="bannerInput?.click()">
+        {{ uploadingBanner ? 'Uploading…' : 'Change banner' }}
+      </PillButton>
       <p class="settings__help">PNG, JPEG, WebP, or GIF. Max 5 MB. Recommended 1200×300.</p>
       <p v-if="bannerMessage" :class="['settings__msg', bannerError ? 'settings__msg--error' : 'settings__msg--ok']">
         {{ bannerMessage }}
@@ -167,6 +173,8 @@
 </template>
 
 <script setup lang="ts">
+import { ALLOWED_IMAGE_MIME_TYPES, AVATAR_MAX_BYTES, BANNER_MAX_BYTES } from '~~/shared/user'
+import PillButton from '~/components/ui/PillButton.vue'
 import { errorMessage as describeError } from '~/utils/uploader'
 import { computed, ref, watch } from 'vue'
 
@@ -247,6 +255,19 @@ async function afterProfileChange(): Promise<void> {
 async function uploadAvatar(event: Event): Promise<void> {
   const target = event.target
   if (!(target instanceof HTMLInputElement) || !target.files?.[0]) return
+  const picked = target.files[0]
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(picked.type)) {
+    avatarError.value = true
+    avatarMessage.value = 'Unsupported format. Use PNG, JPEG, WebP or GIF.'
+    target.value = ''
+    return
+  }
+  if (picked.size > AVATAR_MAX_BYTES) {
+    avatarError.value = true
+    avatarMessage.value = `File too large. Max ${Math.round(AVATAR_MAX_BYTES / 1024 / 1024)} MB.`
+    target.value = ''
+    return
+  }
   uploadingAvatar.value = true
   avatarMessage.value = ''
   avatarError.value = false
@@ -274,6 +295,19 @@ async function uploadAvatar(event: Event): Promise<void> {
 async function uploadBanner(event: Event): Promise<void> {
   const target = event.target
   if (!(target instanceof HTMLInputElement) || !target.files?.[0]) return
+  const picked = target.files[0]
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(picked.type)) {
+    bannerError.value = true
+    bannerMessage.value = 'Unsupported format. Use PNG, JPEG, WebP or GIF.'
+    target.value = ''
+    return
+  }
+  if (picked.size > BANNER_MAX_BYTES) {
+    bannerError.value = true
+    bannerMessage.value = `File too large. Max ${Math.round(BANNER_MAX_BYTES / 1024 / 1024)} MB.`
+    target.value = ''
+    return
+  }
   uploadingBanner.value = true
   bannerMessage.value = ''
   bannerError.value = false
@@ -410,6 +444,9 @@ async function changePassword(): Promise<void> {
 .settings__input { @include form.form-input; }
 .settings__textarea { @include form.form-textarea; }
 .settings__file { @include form.form-file; }
+.settings__file-btn { align-self: flex-start; }
+.settings__banner-btn { margin-top: 0.75rem; }
+
 .settings__help { @include form.form-help; }
 
 .settings__msg {

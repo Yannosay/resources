@@ -73,7 +73,7 @@ onMounted(load)
     <div class="toolbar">
       <span class="toolbar__path truncate">{{ file.path }}</span>
       <div class="toolbar__actions">
-        <span v-if="payload" class="toolbar__meta">{{ lineCount.toLocaleString('en') }} lines · {{ formatBytes(payload.size) }}</span>
+        <span v-if="payload" class="toolbar__meta">{{ lineCount.toLocaleString('en') }} lines, {{ formatBytes(payload.size) }}</span>
         <div v-if="isMarkdown" class="segmented" role="group" aria-label="Display mode">
           <button type="button" :class="{ active: mode === 'rendered' }" :aria-pressed="mode === 'rendered'" @click="mode = 'rendered'">Preview</button>
           <button type="button" :class="{ active: mode === 'source' }" :aria-pressed="mode === 'source'" @click="mode = 'source'">Source</button>

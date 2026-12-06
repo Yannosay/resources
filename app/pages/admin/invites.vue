@@ -68,9 +68,9 @@
           </button>
         </div>
         <p class="token__meta">
-          Role <strong>{{ created.role }}</strong> · expires
-          <strong>{{ formatRelative(created.expiresAt) }}</strong> · uses
-          <strong>{{ created.uses }}</strong>
+          <strong>{{ created.role === 'admin' ? 'Admin' : 'Member' }}</strong> invite, expires
+          <strong>{{ formatRelative(created.expiresAt) }}</strong>, valid for
+          <strong>{{ created.uses }}</strong> {{ created.uses === 1 ? 'sign-up' : 'sign-ups' }}
         </p>
         <button type="button" class="token__dismiss" @click="created = null">Dismiss</button>
       </div>
@@ -321,10 +321,8 @@ function formatRelative(iso: string): string {
 }
 
 .creator__label {
-  font-size: 0.62rem;
+  font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: rgba(245, 245, 246, 0.35);
 }
 
@@ -386,10 +384,8 @@ function formatRelative(iso: string): string {
 }
 
 .token__label {
-  font-size: 0.62rem;
+  font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: #6ee7b7;
   margin-bottom: 0.6rem;
 }
@@ -482,10 +478,8 @@ function formatRelative(iso: string): string {
 }
 
 .history__table thead th {
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   color: rgba(245, 245, 246, 0.35);
   background: rgba(245, 245, 246, 0.02);
 }
@@ -514,34 +508,13 @@ function formatRelative(iso: string): string {
 }
 
 .badge {
-  display: inline-block;
-  padding: 0.15rem 0.5rem;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  border-radius: 4px;
-  border: 1px solid;
+  font-size: 0.74rem;
+  color: var(--fg-muted);
+  text-transform: capitalize;
 }
 
-.badge--active {
-  color: #6ee7b7;
-  border-color: rgba(110, 231, 183, 0.4);
-}
-
-.badge--expired {
-  color: rgba(245, 245, 246, 0.35);
-  border-color: rgba(245, 245, 246, 0.08);
-}
-
-.badge--exhausted {
-  color: #fb923c;
-  border-color: rgba(251, 146, 60, 0.4);
-}
-
-.badge--revoked {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.4);
-}
+.badge--active { color: var(--fg); font-weight: 500; }
+.badge--revoked,
+.badge--expired,
+.badge--exhausted { color: var(--fg-dim); }
 </style>

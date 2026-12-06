@@ -95,7 +95,7 @@ const teamCount = computed(() => teamResources.value.length)
 <template>
   <div class="container browse">
     <header class="browse__head">
-      <h1 class="display">{{ libraryMode === 'team' ? 'Team library' : 'Library' }}<em>.</em></h1>
+      <h1 class="display">{{ libraryMode === 'team' ? 'Team library' : 'Library' }}</h1>
       <p class="lede">
         <template v-if="libraryMode === 'team'">Internal, closed and unpublished resources you have access to. Only signed-in team members see this view.</template>
         <template v-else>Everything Yannosay Productions has published. Free to download, licensed per resource.</template>

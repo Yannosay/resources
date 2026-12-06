@@ -15,7 +15,7 @@ if (!isResourceCategory(categoryKey.value)) {
 const def = computed(() => (isResourceCategory(categoryKey.value) ? CATEGORY_DEFS[categoryKey.value] : null))
 const categoryValue = computed(() => (isResourceCategory(categoryKey.value) ? categoryKey.value : 'other'))
 
-useHead(() => ({ title: `${def.value?.label ?? 'Category'} · Browse` }))
+useHead(() => ({ title: def.value?.label ?? 'Category' }))
 useSeoMeta({ description: () => def.value?.description ?? '' })
 
 const { data } = await useFetch<{ resources: PublicResourceSummary[] }>('/api/public/resources', {
@@ -43,7 +43,7 @@ const filtered = computed(() => {
 
     <header class="head">
       <span class="head__icon" aria-hidden="true"><CategoryIcon :category="categoryValue" :size="26" /></span>
-      <h1 class="display">{{ def?.label }}<em>.</em></h1>
+      <h1 class="display">{{ def?.label }}</h1>
       <p class="lede">{{ def?.description }}.</p>
     </header>
 

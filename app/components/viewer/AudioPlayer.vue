@@ -179,7 +179,7 @@ onBeforeUnmount(() => {
         </button>
         <div class="player__titles">
           <span class="player__name truncate">{{ file.name }}</span>
-          <span class="player__meta">{{ formatDuration(current) }} / {{ formatDuration(duration) }} · {{ formatBytes(file.size) }}</span>
+          <span class="player__meta">{{ formatDuration(current) }} / {{ formatDuration(duration) }}<span class="player__size">{{ formatBytes(file.size) }}</span></span>
         </div>
       </div>
 
@@ -314,6 +314,8 @@ onBeforeUnmount(() => {
   font-size: 0.72rem;
   color: var(--fg-muted);
 }
+
+.player__size { margin-left: 1rem; color: var(--fg-dim); }
 
 .player__track {
   position: relative;

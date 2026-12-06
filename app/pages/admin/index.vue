@@ -348,10 +348,8 @@ function formatBytes(bytes: number): string {
 }
 
 .stats-grid__label {
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
   color: rgba(245, 245, 246, 0.35);
   margin-bottom: 0.5rem;
 }
@@ -482,10 +480,8 @@ function formatBytes(bytes: number): string {
 }
 
 .resource-table__table thead th {
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
   color: rgba(245, 245, 246, 0.35);
   background: rgba(245, 245, 246, 0.015);
 }
@@ -546,22 +542,13 @@ function formatBytes(bytes: number): string {
 .resource-table__action:hover { color: #f5f5f6; }
 
 .badge {
-  display: inline-block;
-  padding: 0.2rem 0.55rem;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  border-radius: 4px;
-  border: 1px solid;
+  font-size: 0.74rem;
+  color: var(--fg-muted);
 }
 
-.badge--vis-general { color: #6ee7b7; border-color: rgba(110, 231, 183, 0.35); background: rgba(110, 231, 183, 0.06); }
-.badge--vis-intern { color: #fb923c; border-color: rgba(251, 146, 60, 0.35); background: rgba(251, 146, 60, 0.06); }
-.badge--vis-closed { color: #f87171; border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.06); }
-
-.badge--status-published { color: #6ee7b7; border-color: rgba(110, 231, 183, 0.35); }
-.badge--status-draft { color: #fb923c; border-color: rgba(251, 146, 60, 0.35); }
-.badge--status-archived { color: rgba(245, 245, 246, 0.35); border-color: rgba(245, 245, 246, 0.08); }
+/* Normal states stay quiet; only exceptions draw attention. */
+.badge--vis-intern,
+.badge--vis-closed,
+.badge--status-draft { color: var(--fg); font-weight: 500; }
+.badge--status-archived { color: var(--fg-dim); }
 </style>

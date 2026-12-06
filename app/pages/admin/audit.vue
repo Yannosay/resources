@@ -110,7 +110,7 @@ function when(iso: string): string {
 function describe(details: Record<string, unknown>): string {
   return Object.entries(details)
     .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(' → ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-    .join(' · ')
+    .join(', ')
 }
 
 function targetLink(e: AuditEntry): string | null {
@@ -176,7 +176,7 @@ onMounted(() => { void load() })
               <NuxtLink v-if="targetLink(e)" :to="targetLink(e)!" class="link">{{ e.target }}</NuxtLink>
               <span v-else>{{ e.target ?? '–' }}</span>
             </td>
-            <td class="details">{{ describe(e.details) }}<span v-if="e.ip" class="dim"> · {{ e.ip }}</span></td>
+            <td class="details">{{ describe(e.details) }}<span v-if="e.ip" class="dim ip">{{ e.ip }}</span></td>
           </tr>
           <tr v-if="!loading && shown.length === 0">
             <td colspan="5" class="audit__empty">No entries yet.</td>
@@ -253,8 +253,6 @@ onMounted(() => { void load() })
     text-align: left;
     font-size: 0.62rem;
     font-weight: 500;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
     color: var(--fg-dim);
     background: var(--bg-elevated);
     border-bottom: 1px solid var(--line);
@@ -275,6 +273,7 @@ onMounted(() => { void load() })
 .mono { font-family: var(--font-mono); font-size: 0.7rem; }
 .nowrap { white-space: nowrap; }
 .dim { color: var(--fg-dim); }
+.ip { display: block; margin-top: 0.2rem; font-family: var(--font-mono); font-size: 0.66rem; }
 .details { color: var(--fg-muted); min-width: 16rem; overflow-wrap: anywhere; }
 .link { color: var(--fg); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 2px; }
 

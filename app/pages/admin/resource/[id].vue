@@ -229,15 +229,14 @@ onBeforeUnmount(() => {
         <h1 class="display display--section">{{ resource.title }}</h1>
         <p class="head__meta">
           <CategoryIcon :category="resource.category" :size="14" />
-          {{ CATEGORY_DEFS[resource.category].label }}
-          · {{ VISIBILITY_LABELS[resource.visibility] }}
-          · {{ STATUS_LABELS[resource.status] }}
-          · {{ formatBytes(resource.size) }}
-          · {{ resource.downloads }} {{ resource.downloads === 1 ? 'download' : 'downloads' }}
+          <span>{{ CATEGORY_DEFS[resource.category].label }}</span>
+          <span>{{ VISIBILITY_LABELS[resource.visibility] }}</span>
+          <span>{{ STATUS_LABELS[resource.status] }}</span>
+          <span>{{ formatBytes(resource.size) }}</span>
+          <span>{{ resource.downloads }} {{ resource.downloads === 1 ? 'download' : 'downloads' }}</span>
         </p>
         <p class="head__meta head__meta--dim">
-          By {{ resource.ownerDisplayName }} · uploaded {{ formatDate(resource.uploadedAt) }}
-          <template v-if="resource.updatedAt !== resource.uploadedAt"> · updated {{ formatDate(resource.updatedAt) }}</template>
+          Uploaded by {{ resource.ownerDisplayName }} on {{ formatDate(resource.uploadedAt) }}<template v-if="resource.updatedAt !== resource.uploadedAt">, last changed {{ formatDate(resource.updatedAt) }}</template>
         </p>
         <div class="head__actions">
           <PillButton :to="`/resource/${resource.slug}`" size="sm">View page</PillButton>
@@ -271,7 +270,7 @@ onBeforeUnmount(() => {
 
         <div v-if="canEdit" class="bar">
           <p v-if="message" class="bar__msg" :class="`bar__msg--${message.kind}`" role="status">{{ message.text }}</p>
-          <p v-else-if="isDirty" class="bar__msg bar__msg--dirty">Unsaved changes · Ctrl+S to save</p>
+          <p v-else-if="isDirty" class="bar__msg bar__msg--dirty">Unsaved changes (Ctrl+S saves)</p>
           <p v-else class="bar__msg">All changes saved.</p>
           <div class="bar__actions">
             <PillButton v-if="isDirty" size="sm" :disabled="saving" @click="revert">Discard</PillButton>
@@ -336,7 +335,7 @@ onBeforeUnmount(() => {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.4rem;
+    gap: 0.4rem 1rem;
     font-size: 0.74rem;
     color: var(--fg-muted);
 

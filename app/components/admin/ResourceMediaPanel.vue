@@ -128,7 +128,7 @@ onBeforeUnmount(() => controller?.abort())
     <div class="media__col">
       <header class="media__head">
         <h2 class="media__title">Files</h2>
-        <span class="media__meta">{{ files.length }} {{ files.length === 1 ? 'file' : 'files' }} · {{ formatBytes(totalSize) }}</span>
+        <span class="media__meta">{{ files.length }} {{ files.length === 1 ? 'file' : 'files' }}, {{ formatBytes(totalSize) }}</span>
       </header>
 
       <ul class="media__files">
@@ -153,7 +153,7 @@ onBeforeUnmount(() => controller?.abort())
           </ul>
           <div v-if="busy === 'files'" class="progress" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
             <div class="progress__bar"><div class="progress__fill" :style="{ width: `${percent}%` }" /></div>
-            <span class="progress__text">{{ percent }}% · {{ formatBytes(progress.loaded) }} / {{ formatBytes(progress.total) }}</span>
+            <span class="progress__text">{{ percent }}%, {{ formatBytes(progress.loaded) }} of {{ formatBytes(progress.total) }}</span>
           </div>
           <div class="media__actions">
             <button type="button" class="btn btn--primary btn--sm" :disabled="busy !== null" @click="replaceFiles">
