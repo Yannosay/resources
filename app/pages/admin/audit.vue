@@ -228,7 +228,7 @@ onMounted(() => { void load() })
 }
 
 .maint__text { min-width: 0; flex: 1 1 20rem; }
-.maint__title { font-size: 0.68rem; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--fg-dim); }
+.maint__title { font-size: 0.9rem; font-weight: 700; letter-spacing: -0.02em; }
 .maint__body { margin-top: 0.35rem; font-size: 0.75rem; color: var(--fg-muted); }
 .maint__result { margin-top: 0.35rem; font-size: 0.75rem; }
 .maint__actions { display: flex; gap: 0.5rem; }

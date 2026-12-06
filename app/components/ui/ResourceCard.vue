@@ -20,60 +20,48 @@ const props = withDefaults(defineProps<{
 })
 
 const imageFailed = ref(false)
-const categoryLabel = computed(() => CATEGORY_DEFS[props.resource.category]?.label ?? props.resource.category)
-const visibilityLabel = computed(() => {
+
+/* Access state is plain text in the meta line, never a coloured badge. */
+const meta = computed(() => {
+  const parts: string[] = [CATEGORY_DEFS[props.resource.category]?.label ?? props.resource.category]
   const v = props.resource.visibility
-  return v && v !== 'general' ? VISIBILITY_LABELS[v] : null
-})
-const statusLabel = computed(() => {
+  if (props.showVisibilityBadge && v && v !== 'general') parts.push(VISIBILITY_LABELS[v])
   const s = props.resource.status
-  return s && s !== 'published' ? STATUS_LABELS[s] : null
+  if (props.showStatusBadge && s && s !== 'published') parts.push(STATUS_LABELS[s])
+  parts.push(formatBytes(props.resource.size))
+  return parts.join(' · ')
 })
 </script>
 
 <template>
   <NuxtLink :to="`/resource/${resource.slug}`" class="card">
-    <div class="card__media" :class="`card__media--${resource.category}`">
+    <div class="card__media">
       <img
         v-if="resource.thumbnailUrl && !imageFailed"
         :src="resource.thumbnailUrl"
-        :alt="''"
+        alt=""
         loading="lazy"
         decoding="async"
         class="card__image"
         @error="imageFailed = true"
       >
-      <div v-else class="card__placeholder" aria-hidden="true">
-        <span class="card__icon"><CategoryIcon :category="resource.category" :size="32" /></span>
-      </div>
-
-      <div class="card__badges">
-        <span v-if="showVisibilityBadge && visibilityLabel" class="card__badge" :class="`card__badge--${resource.visibility}`">
-          {{ visibilityLabel }}
-        </span>
-        <span v-if="showStatusBadge && statusLabel" class="card__badge card__badge--status">{{ statusLabel }}</span>
-      </div>
+      <span v-else class="card__icon" aria-hidden="true"><CategoryIcon :category="resource.category" :size="28" /></span>
     </div>
 
-    <div class="card__body">
-      <span class="card__category">{{ categoryLabel }}</span>
-      <h3 class="card__title">{{ resource.title }}</h3>
-      <p v-if="resource.description" class="card__description">{{ resource.description }}</p>
-
-      <div class="card__meta">
-        <span v-if="showOwner && resource.ownerDisplayName" class="card__owner truncate">{{ resource.ownerDisplayName }}</span>
-        <span class="card__stats">
-          <span>{{ formatBytes(resource.size) }}</span>
-          <span aria-hidden="true">·</span>
-          <span :title="`${resource.downloads} downloads`">
-            <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" />
-            </svg>
-            {{ formatCount(resource.downloads) }}
-            <span class="visually-hidden">downloads</span>
-          </span>
+    <div class="card__text">
+      <h3 class="card__name">
+        <span class="card__title">{{ resource.title }}</span>
+        <span class="card__arrow" aria-hidden="true">&rarr;</span>
+      </h3>
+      <p v-if="resource.description" class="card__desc">{{ resource.description }}</p>
+      <p class="card__meta">
+        <span>{{ meta }}</span>
+        <span class="card__downloads" :title="`${resource.downloads} downloads`">
+          {{ formatCount(resource.downloads) }} <span class="visually-hidden">downloads</span>
+          <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></svg>
         </span>
-      </div>
+      </p>
+      <p v-if="showOwner && resource.ownerDisplayName" class="card__owner">{{ resource.ownerDisplayName }}</p>
     </div>
   </NuxtLink>
 </template>
@@ -85,24 +73,28 @@ const statusLabel = computed(() => {
   height: 100%;
   overflow: hidden;
   color: inherit;
-  background: var(--bg-elevated);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  transition: border-color 0.2s var(--ease), transform 0.2s var(--ease);
+  transition: border-color 0.25s var(--ease), background-color 0.25s var(--ease);
 
   &:hover {
     border-color: var(--line-strong);
-    transform: translateY(-2px);
+    background: var(--surface-2);
   }
 
-  &:hover .card__image { transform: scale(1.03); }
+  &:focus-visible {
+    outline: 2px solid var(--fg);
+    outline-offset: 3px;
+  }
 }
 
 .card__media {
-  position: relative;
+  display: grid;
+  place-items: center;
   aspect-ratio: 16 / 10;
   overflow: hidden;
-  background: #111113;
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 
@@ -110,116 +102,83 @@ const statusLabel = computed(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  display: block;
-  transition: transform 0.4s var(--ease);
-}
+  transition: transform 0.6s var(--ease-out);
 
-.card__placeholder {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
+  .card:hover & { transform: scale(1.03); }
 }
 
 .card__icon {
-  width: 2.75rem;
-  height: 2.75rem;
-  display: grid;
-  place-items: center;
-  opacity: 0.85;
+  opacity: 0.55;
+  transition: opacity 0.25s var(--ease);
+
+  .card:hover & { opacity: 1; }
 }
 
-/* Soft wash in each category's icon colour (see CategoryIcon). */
-.card__media--images .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(167, 139, 250, 0.18), transparent 70%); }
-.card__media--audio .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(244, 114, 182, 0.18), transparent 70%); }
-.card__media--sfx .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(249, 115, 22, 0.18), transparent 70%); }
-.card__media--video .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(96, 165, 250, 0.18), transparent 70%); }
-.card__media--code .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(74, 222, 128, 0.16), transparent 70%); }
-.card__media--templates .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(45, 212, 191, 0.16), transparent 70%); }
-.card__media--documents .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(251, 191, 36, 0.16), transparent 70%); }
-.card__media--fonts .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(251, 146, 60, 0.16), transparent 70%); }
-.card__media--archives .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(248, 113, 113, 0.16), transparent 70%); }
-.card__media--other .card__placeholder { background: radial-gradient(circle at 30% 20%, rgba(163, 163, 163, 0.14), transparent 70%); }
-
-.card__badges {
-  position: absolute;
-  top: 0.6rem;
-  right: 0.6rem;
-  display: flex;
-  gap: 0.3rem;
-}
-
-.card__badge {
-  padding: 0.12rem 0.5rem;
-  font-size: 0.58rem;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--fg);
-  background: rgba(10, 10, 11, 0.75);
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  backdrop-filter: blur(6px);
-
-  &--intern { color: var(--warning); }
-  &--closed { color: var(--danger); }
-  &--status { color: var(--fg-muted); }
-}
-
-.card__body {
+.card__text {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 0.3rem;
-  padding: 0.9rem 1rem 1rem;
+  gap: 0.55rem;
+  padding: 1.2rem 1.3rem 1.3rem;
   min-width: 0;
 }
 
-.card__category {
-  font-size: 0.6rem;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--fg-dim);
-}
-
-.card__title {
-  font-size: 0.88rem;
+.card__name {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  font-size: 0.98rem;
   font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
 }
 
-.card__description {
+.card__title { overflow-wrap: anywhere; }
+
+.card__arrow {
+  flex-shrink: 0;
+  font-weight: 300;
+  color: var(--fg-dim);
+  transition: color 0.2s, transform 0.35s var(--ease-out);
+
+  .card:hover & {
+    color: var(--fg);
+    transform: translateX(3px);
+  }
+}
+
+.card__desc {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   font-size: 0.72rem;
-  line-height: 1.55;
+  font-weight: 300;
+  line-height: 1.7;
   color: var(--fg-muted);
 }
 
 .card__meta {
   display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 1rem;
   margin-top: auto;
-  padding-top: 0.6rem;
-  font-size: 0.66rem;
-  color: var(--fg-muted);
-  min-width: 0;
+  padding-top: 0.4rem;
+  font-size: 0.64rem;
+  color: var(--fg-dim);
 }
 
-.card__owner { min-width: 0; }
-
-.card__stats {
+.card__downloads {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.3rem;
   flex-shrink: 0;
   font-family: var(--font-mono);
+}
 
-  > span { display: inline-flex; align-items: center; gap: 0.2rem; }
+.card__owner {
+  font-size: 0.64rem;
+  color: var(--fg-dim);
 }
 </style>

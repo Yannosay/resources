@@ -1,994 +1,794 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
-import { CATEGORY_DEFS, RESOURCE_LICENSES, UPLOAD_LIMITS, isAcceptedFile } from '~~/shared/resource'
-import type { ResourceCategory, ResourceVisibility, ResourceStatus } from '~~/shared/resource'
-import ResourceFields from '~/components/resource/ResourceFields.vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRouter } from 'vue-router'
+import type { FieldErrors, ResourceCategory } from '~~/shared/resource'
+import {
+  CATEGORY_DEFS,
+  RESOURCE_CATEGORIES,
+  UPLOAD_LIMITS,
+  fileKindFor,
+  isAcceptedFile,
+  slugProblem,
+  slugify,
+  validateResourceDraft
+} from '~~/shared/resource'
+import ResourceDetailsForm, { type ResourceDetails } from '~/components/resource/ResourceDetailsForm.vue'
 import CategoryIcon from '~/components/ui/CategoryIcon.vue'
+import PillButton from '~/components/ui/PillButton.vue'
 import { formatBytes } from '~/utils/format'
 import { errorMessage as describeError, itemsFromDrop, pathOf, uploadFiles, type UploadItem } from '~/utils/uploader'
 import { generateThumbnail } from '~/utils/thumbnail'
-import { fileKindFor } from '~~/shared/resource'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
-
-useHead({ title: 'Upload resource', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
-
-type Step = 'category' | 'details'
+useHead({ title: 'Upload', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
 const router = useRouter()
+const config = useRuntimeConfig()
+const siteUrl = String(config.public.siteUrl).replace(/\/+$/, '')
 
-const step = ref<Step>('category')
 const category = ref<ResourceCategory | null>(null)
+const def = computed(() => (category.value ? CATEGORY_DEFS[category.value] : null))
 
-const title = ref('')
-const slug = ref('')
-const slugEdited = ref(false)
-const description = ref('')
-const visibility = ref<ResourceVisibility>('general')
-const status = ref<ResourceStatus>('published')
-const license = ref('All Rights Reserved')
-const tagsRaw = ref('')
-const attribution = ref('')
-const metadata = ref<Record<string, string | number>>({})
+function emptyDetails(): ResourceDetails {
+  return { title: '', description: '', visibility: '', status: 'published', license: 'All Rights Reserved', tags: '', attribution: '', metadata: {} }
+}
+const details = ref<ResourceDetails>(emptyDetails())
 
-const files = ref<UploadItem[]>([])
-const coverFile = ref<File | null>(null)
-const rejected = ref<string[]>([])
-
-const saving = ref(false)
-const phase = ref<'idle' | 'uploading' | 'finishing'>('idle')
-const progress = ref({ loaded: 0, total: 0 })
-const errorMessage = ref<string | null>(null)
-const successMessage = ref<string | null>(null)
-let controller: AbortController | null = null
-
-const categoryDef = computed(() => category.value ? CATEGORY_DEFS[category.value] : null)
-const uploadCfg = computed(() => categoryDef.value?.upload ?? null)
-
-const allCategories = computed(() =>
-  (Object.entries(CATEGORY_DEFS) as Array<[ResourceCategory, typeof CATEGORY_DEFS[ResourceCategory]]>).map(([key, def]) => ({
-    key,
-    label: def.label,
-    description: def.description,
-    mark: def.mark
-  }))
-)
-
-const licenseOptions = RESOURCE_LICENSES.map(l => ({ value: l, label: l }))
-
-const visibilityOptions: Array<{ value: ResourceVisibility; label: string; hint: string }> = [
-  { value: 'general', label: 'Public', hint: 'Listed publicly. Anyone can view and download.' },
-  { value: 'intern', label: 'Internal', hint: 'Page visible to team members only. The file is public at its direct URL so company sites can embed it.' },
-  { value: 'closed', label: 'Closed', hint: 'Only you and admins can see the page and the files.' }
-]
-
-const statusOptions: Array<{ value: ResourceStatus; label: string; hint: string }> = [
-  { value: 'published', label: 'Published', hint: 'Live according to its visibility.' },
-  { value: 'draft', label: 'Draft', hint: 'Only you and admins can see it.' },
-  { value: 'archived', label: 'Archived', hint: 'Hidden from lists; only you and admins can open it.' }
-]
+/* ---------------- Category ---------------- */
 
 function pickCategory(key: ResourceCategory): void {
+  const previous = category.value
   category.value = key
-  metadata.value = {}
-  step.value = 'details'
+  details.value = { ...details.value, metadata: {} }
+  if (previous && files.value.length) {
+    const kept = files.value.filter(i => isAcceptedFile(key, i.path))
+    skipped.value = files.value.filter(i => !kept.includes(i)).map(i => i.path)
+    files.value = kept
+  }
+  if (!CATEGORY_DEFS[key].upload.cover) clearCover()
+  void nextTick(() => document.getElementById('upload-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
 }
 
-function backToCategory(): void {
-  step.value = 'category'
-  category.value = null
-  files.value = []
-  coverFile.value = null
-  metadata.value = {}
-  rejected.value = []
-}
+/* ---------------- Files ---------------- */
 
+const files = ref<UploadItem[]>([])
+const skipped = ref<string[]>([])
+const dragging = ref(false)
 const fileInput = ref<HTMLInputElement | null>(null)
 const folderInput = ref<HTMLInputElement | null>(null)
-const coverInput = ref<HTMLInputElement | null>(null)
-const dragging = ref(false)
 
-const acceptAttr = computed(() => {
-  if (!uploadCfg.value) return ''
-  return uploadCfg.value.accept.filter(a => a !== '*').join(',')
-})
-
-const allowFolder = computed(() => uploadCfg.value?.kind === 'folder' || uploadCfg.value?.kind === 'folder-or-file')
-const allowMultiple = computed(() => uploadCfg.value?.kind === 'multi-file' || allowFolder.value)
-const allowSingle = computed(() => uploadCfg.value?.kind === 'single-file' || uploadCfg.value?.kind === 'multi-file' || uploadCfg.value?.kind === 'folder-or-file')
+const allowFolder = computed(() => def.value?.upload.kind === 'folder' || def.value?.upload.kind === 'folder-or-file')
+const allowMultiple = computed(() => def.value?.upload.kind !== 'single-file')
+const maxFiles = computed(() => Math.min(def.value?.upload.maxFiles ?? 1, UPLOAD_LIMITS.MAX_FILES))
+const acceptAttr = computed(() => (def.value?.upload.accept ?? []).filter(a => a !== '*').join(','))
+const totalBytes = computed(() => files.value.reduce((s, i) => s + i.file.size, 0))
+const LIST_LIMIT = 200
 
 function addItems(items: UploadItem[]): void {
-  if (!category.value || !uploadCfg.value) return
+  if (!category.value) return
   const cat = category.value
-  const accepted = items.filter(i => isAcceptedFile(cat, i.path) && i.file.size > 0)
-  rejected.value = items.filter(i => !accepted.includes(i)).map(i => i.path).slice(0, 5)
-  const max = Math.min(uploadCfg.value.maxFiles, UPLOAD_LIMITS.MAX_FILES)
-  const merged = uploadCfg.value.kind === 'single-file' ? accepted : [...files.value, ...accepted]
-  // Drop duplicates by path, keeping the newest pick.
+  const problems: string[] = []
+  const accepted = items.filter((i) => {
+    if (i.file.size === 0) { problems.push(`${i.path} (empty)`); return false }
+    if (i.file.size > UPLOAD_LIMITS.MAX_FILE_BYTES) { problems.push(`${i.path} (over ${formatBytes(UPLOAD_LIMITS.MAX_FILE_BYTES)})`); return false }
+    if (!isAcceptedFile(cat, i.path)) { problems.push(i.path); return false }
+    return true
+  })
+  const merged = allowMultiple.value ? [...files.value, ...accepted] : accepted.slice(-1)
   const byPath = new Map<string, UploadItem>()
   for (const item of merged) byPath.set(item.path, item)
-  files.value = [...byPath.values()].slice(0, max)
+  let next = [...byPath.values()].sort((a, b) => a.path.localeCompare(b.path))
+  if (next.length > maxFiles.value) {
+    problems.push(`${next.length - maxFiles.value} file(s) over the limit of ${maxFiles.value}`)
+    next = next.slice(0, maxFiles.value)
+  }
+  files.value = next
+  skipped.value = problems
 
   const first = files.value[0]
-  if (first && !title.value) {
-    const root = first.path.includes('/') ? first.path.split('/')[0]! : stripExtension(first.file.name)
-    title.value = root.replace(/[-_]+/g, ' ')
+  if (first && !details.value.title) {
+    const root = first.path.includes('/') ? first.path.split('/')[0]! : first.file.name.replace(/\.[^.]+$/, '')
+    details.value = { ...details.value, title: root.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim() }
   }
 }
 
-function onPickFiles(e: Event): void {
-  const target = e.target as HTMLInputElement
-  addItems(Array.from(target.files ?? []).map(file => ({ file, path: pathOf(file) })))
-  target.value = ''
-}
-
-function onPickFolder(e: Event): void {
-  const target = e.target as HTMLInputElement
-  addItems(Array.from(target.files ?? []).map(file => ({ file, path: pathOf(file) })))
-  target.value = ''
+function onPick(e: Event): void {
+  const input = e.target as HTMLInputElement
+  addItems(Array.from(input.files ?? []).map(file => ({ file, path: pathOf(file) })))
+  input.value = ''
 }
 
 async function onDrop(e: DragEvent): Promise<void> {
   dragging.value = false
+  if (!category.value || busy.value) return
   addItems(await itemsFromDrop(e))
 }
 
-function onPickCover(e: Event): void {
-  const target = e.target as HTMLInputElement
-  const picked = target.files?.[0]
-  if (picked) coverFile.value = picked
-  target.value = ''
+function removeFile(path: string): void {
+  files.value = files.value.filter(i => i.path !== path)
 }
 
-function removeFile(index: number): void {
-  files.value.splice(index, 1)
-}
+/* ---------------- Cover ---------------- */
 
-function removeCover(): void {
+const COVER_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+const coverFile = ref<File | null>(null)
+const coverPreview = ref<string | null>(null)
+const coverError = ref<string | null>(null)
+const coverInput = ref<HTMLInputElement | null>(null)
+
+function clearCover(): void {
+  if (coverPreview.value) URL.revokeObjectURL(coverPreview.value)
   coverFile.value = null
+  coverPreview.value = null
+  coverError.value = null
 }
 
-function stripExtension(name: string): string {
-  const idx = name.lastIndexOf('.')
-  return idx > 0 ? name.slice(0, idx) : name
+function onPickCover(e: Event): void {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!COVER_TYPES.includes(file.type)) { coverError.value = 'Use a PNG, JPEG, WebP or GIF image.'; return }
+  if (file.size > UPLOAD_LIMITS.MAX_COVER_BYTES) { coverError.value = `Covers can be at most ${formatBytes(UPLOAD_LIMITS.MAX_COVER_BYTES)}.`; return }
+  clearCover()
+  coverFile.value = file
+  coverPreview.value = URL.createObjectURL(file)
 }
 
-function toSlug(input: string): string {
-  return input.toLowerCase().trim()
-    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 64)
-    .replace(/-+$/g, '')
-}
+/* ---------------- Slug ---------------- */
 
-// The slug follows the title until the user edits it by hand.
-watch(title, (t) => { if (!slugEdited.value) slug.value = toSlug(t) })
-function onSlugInput(): void {
+const slug = ref('')
+const slugEdited = ref(false)
+const slugState = ref<'idle' | 'checking' | 'available' | 'taken'>('idle')
+const slugMessage = ref<string | null>(null)
+let slugTimer: ReturnType<typeof setTimeout> | undefined
+let slugRequest = 0
+
+watch(() => details.value.title, (t) => {
+  if (!slugEdited.value) slug.value = slugify(t)
+})
+
+function onSlugInput(e: Event): void {
   slugEdited.value = true
-  slug.value = toSlug(slug.value)
+  const input = e.target as HTMLInputElement
+  slug.value = slugify(input.value, { final: false })
+  input.value = slug.value
 }
 
-const humanSize = formatBytes
-function totalSize(): number {
-  return files.value.reduce((acc, f) => acc + f.file.size, 0)
+function onSlugBlur(): void {
+  slug.value = slugify(slug.value)
+  touchedSlug.value = true
+  if (!slug.value) slugEdited.value = false
 }
 
-const percent = computed(() => (progress.value.total > 0 ? Math.round((progress.value.loaded / progress.value.total) * 100) : 0))
+watch(slug, (value) => {
+  clearTimeout(slugTimer)
+  const final = slugify(value)
+  if (!final || slugProblem(final)) { slugState.value = 'idle'; slugMessage.value = null; return }
+  slugState.value = 'checking'
+  slugTimer = setTimeout(async () => {
+    const id = ++slugRequest
+    try {
+      const r = await $fetch<{ available: boolean; reason: string | null }>(`/api/admin/slugs/${final}`)
+      if (id !== slugRequest) return
+      slugState.value = r.available ? 'available' : 'taken'
+      slugMessage.value = r.reason
+    } catch {
+      if (id === slugRequest) slugState.value = 'idle'
+    }
+  }, 350)
+})
 
-const canSubmit = computed(() =>
-  step.value === 'details' &&
-  !!category.value &&
-  title.value.trim().length > 0 &&
-  slug.value.trim().length > 0 &&
-  files.value.length > 0
-)
+/* ---------------- Validation ---------------- */
+
+const touchedSlug = ref(false)
+const submitAttempted = ref(false)
+const serverErrors = ref<FieldErrors>({})
+
+const errors = computed<FieldErrors>(() => {
+  if (!category.value) return {}
+  const e: FieldErrors = {
+    ...validateResourceDraft(category.value, details.value),
+    ...serverErrors.value
+  }
+  const finalSlug = slugify(slug.value)
+  const problem = slugProblem(finalSlug)
+  if (problem) e.slug = problem
+  else if (slugState.value === 'taken') e.slug = slugMessage.value ?? 'Another resource already uses this slug.'
+  if (files.value.length === 0) e.files = `Add at least one file.`
+  if (totalBytes.value > UPLOAD_LIMITS.MAX_RESOURCE_BYTES) e.files = `Total size is over ${formatBytes(UPLOAD_LIMITS.MAX_RESOURCE_BYTES)}.`
+  return e
+})
+
+watch(details, () => { serverErrors.value = {} }, { deep: true })
+
+const errorCount = computed(() => Object.keys(errors.value).length)
+const showSlugError = computed(() => (submitAttempted.value || touchedSlug.value) && errors.value.slug)
+
+/* ---------------- Submit ---------------- */
+
+const busy = ref(false)
+const phase = ref<'uploading' | 'finishing' | null>(null)
+const progress = ref({ loaded: 0, total: 0 })
+const failure = ref<string | null>(null)
+let controller: AbortController | null = null
+const percent = computed(() => (progress.value.total ? Math.round(progress.value.loaded / progress.value.total * 100) : 0))
 
 async function submit(): Promise<void> {
-  if (!canSubmit.value || !category.value || saving.value) return
-  saving.value = true
-  errorMessage.value = null
-  successMessage.value = null
-  controller = new AbortController()
-  phase.value = 'uploading'
-  progress.value = { loaded: 0, total: totalSize() }
+  if (!category.value || busy.value) return
+  submitAttempted.value = true
+  failure.value = null
+  slug.value = slugify(slug.value)
+  if (errorCount.value > 0) {
+    await nextTick()
+    document.querySelector<HTMLElement>('[aria-invalid="true"], .is-invalid')?.focus()
+    document.querySelector('.field--invalid, .is-invalid')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    return
+  }
 
+  busy.value = true
+  phase.value = 'uploading'
+  controller = new AbortController()
+  progress.value = { loaded: 0, total: totalBytes.value }
   try {
     const uploadId = await uploadFiles({
       purpose: 'create',
-      slug: slug.value.trim(),
+      slug: slug.value,
       category: category.value,
       items: files.value,
       signal: controller.signal,
       onProgress: (p) => { progress.value = p }
     })
     phase.value = 'finishing'
-    const result = await $fetch<{ ok: boolean; slug: string }>(`/api/admin/uploads/${uploadId}/commit`, {
+    const d = details.value
+    const result = await $fetch<{ slug: string }>(`/api/admin/uploads/${uploadId}/commit`, {
       method: 'POST',
       body: {
-        title: title.value.trim(),
-        description: description.value.trim(),
-        visibility: visibility.value,
-        status: status.value,
-        license: license.value,
-        tags: tagsRaw.value.split(',').map(t => t.trim()).filter(Boolean),
-        attribution: attribution.value.trim(),
-        metadata: metadata.value
+        title: d.title.trim(),
+        description: d.description.trim(),
+        visibility: d.visibility,
+        status: d.status,
+        license: d.license,
+        tags: d.tags,
+        attribution: d.attribution.trim(),
+        metadata: d.metadata
       }
     })
+
+    let notice: string | undefined
     if (coverFile.value) {
       try {
         await $fetch(`/api/admin/resources/${result.slug}/cover`, {
           method: 'PUT',
           body: coverFile.value,
-          headers: { 'content-type': coverFile.value.type || 'application/octet-stream' }
+          headers: { 'content-type': coverFile.value.type }
         })
       } catch (err) {
-        // The resource exists; report the cover problem on the edit page.
-        await router.push({ path: `/admin/resource/${result.slug}`, query: { notice: `Uploaded, but the cover failed: ${describeError(err)}` } })
-        return
+        notice = `Uploaded, but the cover failed: ${describeError(err)}`
       }
     }
-    // Thumbnail from local data: no need to download what was just uploaded.
-    const visual = coverFile.value
+    const visual = coverFile.value && !notice
       ? { file: coverFile.value, kind: 'image' as const }
       : files.value.map(i => ({ file: i.file, kind: fileKindFor(i.path) }))
-        .find((c): c is { file: File; kind: 'image' | 'video' } => c.kind === 'image' || c.kind === 'video')
+          .find((c): c is { file: File; kind: 'image' | 'video' } => c.kind === 'image' || c.kind === 'video')
     if (visual) {
-      phase.value = 'finishing'
       const url = URL.createObjectURL(visual.file)
       try { await generateThumbnail(result.slug, { url, kind: visual.kind }) } finally { URL.revokeObjectURL(url) }
     }
-    successMessage.value = 'Resource uploaded.'
-    await router.push(`/admin/resource/${result.slug}`)
+
+    completed.value = true
+    await router.push({ path: `/admin/resource/${result.slug}`, query: notice ? { notice } : { created: '1' } })
   } catch (err) {
-    errorMessage.value = describeError(err, 'The upload failed. Check your connection and try again.')
+    const data = (err as { data?: { data?: { fields?: FieldErrors } } }).data?.data
+    if (data?.fields) serverErrors.value = data.fields
+    const status = (err as { status?: number; statusCode?: number }).status ?? (err as { statusCode?: number }).statusCode
+    if (status === 409) {
+      slugState.value = 'taken'
+      slugMessage.value = 'Another resource took this slug while you were uploading.'
+    }
+    failure.value = describeError(err, 'The upload failed. Check your connection and try again.')
   } finally {
-    saving.value = false
-    phase.value = 'idle'
+    busy.value = false
+    phase.value = null
     controller = null
   }
 }
 
-function cancelUpload(): void {
+function cancel(): void {
   controller?.abort()
 }
 
-onBeforeUnmount(() => controller?.abort())
+/* ---------------- Leaving the page ---------------- */
+
+const completed = ref(false)
+const hasWork = computed(() => !completed.value && (busy.value || files.value.length > 0 || details.value.title.trim().length > 0))
+
+function onBeforeUnload(e: BeforeUnloadEvent): void {
+  if (hasWork.value) e.preventDefault()
+}
+
+onBeforeRouteLeave(() => {
+  if (!hasWork.value) return true
+  const message = busy.value
+    ? 'An upload is in progress. Leaving cancels it.'
+    : 'You have files or details that have not been uploaded. Leave anyway?'
+  if (!window.confirm(message)) return false
+  controller?.abort()
+  return true
+})
+
+if (import.meta.client) window.addEventListener('beforeunload', onBeforeUnload)
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', onBeforeUnload)
+  clearTimeout(slugTimer)
+  controller?.abort()
+  if (coverPreview.value) URL.revokeObjectURL(coverPreview.value)
+})
 </script>
 
 <template>
   <div class="upload">
-    <header class="upload__header">
-      <h1 class="upload__title">New resource</h1>
-      <p class="upload__subtitle">
-        <template v-if="step === 'category'">Pick the category first. The upload form adapts to it.</template>
-        <template v-else>Uploading as <strong>{{ categoryDef?.label }}</strong>.</template>
-      </p>
+    <header class="upload__head">
+      <h1 class="display display--section">Upload<em>.</em></h1>
+      <p class="lede">Choose what you are uploading. The form adapts to the category: accepted files, required details and previews.</p>
     </header>
 
-    <section v-if="step === 'category'" class="picker">
-      <button
-        v-for="c in allCategories"
-        :key="c.key"
-        type="button"
-        class="picker__card"
-        @click="pickCategory(c.key)"
-      >
-        <div class="picker__icon">
-          <CategoryIcon :category="c.key" :size="32" />
-        </div>
-        <div class="picker__label">{{ c.label }}</div>
-        <div class="picker__desc">{{ c.description }}</div>
-        <div class="picker__hint">{{ CATEGORY_DEFS[c.key].upload.hint }}</div>
-      </button>
+    <section class="step" aria-labelledby="step-category">
+      <h2 id="step-category" class="step__title"><span class="step__num">01</span> Category</h2>
+      <div class="categories" role="radiogroup" aria-label="Category">
+        <label
+          v-for="key in RESOURCE_CATEGORIES"
+          :key="key"
+          class="category"
+          :class="{ 'category--active': category === key }"
+        >
+          <input
+            type="radio"
+            name="category"
+            class="visually-hidden"
+            :value="key"
+            :checked="category === key"
+            :disabled="busy"
+            @change="pickCategory(key)"
+          >
+          <CategoryIcon :category="key" :size="22" />
+          <span class="category__text">
+            <span class="category__label">{{ CATEGORY_DEFS[key].label }}</span>
+            <span class="category__desc">{{ CATEGORY_DEFS[key].upload.hint }}</span>
+          </span>
+        </label>
+      </div>
     </section>
 
-    <section v-else class="form">
-      <div class="form__row form__row--header">
-        <button type="button" class="form__back" @click="backToCategory">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          Change category
-        </button>
-        <div class="form__category-pill">
-          <CategoryIcon :category="category!" :size="14" />
-          {{ categoryDef?.label }}
-        </div>
-      </div>
+    <form v-if="category && def" id="upload-form" class="layout" novalidate @submit.prevent="submit">
+      <section class="step" aria-labelledby="step-files">
+        <h2 id="step-files" class="step__title"><span class="step__num">02</span> Files</h2>
 
-      <div class="form__grid">
         <div
-          class="form__column form__column--files"
-          :class="{ 'form__column--dragging': dragging }"
+          class="drop"
+          :class="{ 'drop--active': dragging, 'is-invalid': submitAttempted && errors.files }"
+          tabindex="-1"
           @dragover.prevent="dragging = true"
           @dragleave.self="dragging = false"
           @drop.prevent="onDrop"
         >
-          <h2 class="form__section-title">Files</h2>
-
-          <div
-            v-if="files.length === 0"
-            class="dropzone"
-            @click="allowSingle ? fileInput?.click() : folderInput?.click()"
-          >
-            <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3v12" />
-              <path d="m7 10 5 5 5-5" />
-              <path d="M4 21h16" />
-            </svg>
-            <p class="dropzone__title">
-              <template v-if="uploadCfg?.kind === 'single-file'">Drop a file here or choose one</template>
-              <template v-else-if="uploadCfg?.kind === 'multi-file'">Drop files here or choose them</template>
-              <template v-else-if="uploadCfg?.kind === 'folder'">Drop a folder here or choose one</template>
-              <template v-else>Drop files or a folder here</template>
-            </p>
-            <p class="dropzone__hint">{{ uploadCfg?.hint }}</p>
-            <div class="dropzone__actions">
-              <button v-if="allowSingle" type="button" class="dz-btn" @click.stop="fileInput?.click()">Select files</button>
-              <button v-if="allowFolder" type="button" class="dz-btn dz-btn--ghost" @click.stop="folderInput?.click()">Select folder</button>
-            </div>
+          <p class="drop__title">
+            {{ files.length ? 'Drop more here, or' : allowFolder ? 'Drop files or a folder here, or' : allowMultiple ? 'Drop files here, or' : 'Drop the file here, or' }}
+          </p>
+          <div class="drop__actions">
+            <PillButton size="sm" :disabled="busy" @click="fileInput?.click()">{{ allowMultiple ? 'Choose files' : 'Choose file' }}</PillButton>
+            <PillButton v-if="allowFolder" size="sm" :disabled="busy" @click="folderInput?.click()">Choose folder</PillButton>
           </div>
+          <p class="drop__hint">{{ def.upload.hint }} · up to {{ maxFiles }} {{ maxFiles === 1 ? 'file' : 'files' }}, {{ formatBytes(UPLOAD_LIMITS.MAX_FILE_BYTES) }} each</p>
+        </div>
+        <input ref="fileInput" type="file" hidden :accept="acceptAttr" :multiple="allowMultiple" @change="onPick">
+        <input ref="folderInput" type="file" hidden webkitdirectory multiple @change="onPick">
 
-          <div v-else class="filelist">
-            <div class="filelist__head">
-              <span>{{ files.length }} {{ files.length === 1 ? 'file' : 'files' }}</span>
-              <span class="filelist__size">{{ humanSize(totalSize()) }}</span>
-            </div>
-            <ul class="filelist__list">
-              <li v-for="(f, i) in files" :key="f.path" class="filelist__item">
-                <span class="filelist__name truncate" :title="f.path">{{ f.path }}</span>
-                <span class="filelist__meta">{{ humanSize(f.file.size) }}</span>
-                <button type="button" class="filelist__remove" @click="removeFile(i)" title="Remove">
-                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                    <path d="M18 6 6 18M6 6l12 12" />
-                  </svg>
-                </button>
-              </li>
-            </ul>
-            <div class="filelist__actions">
-              <button v-if="allowSingle" type="button" class="dz-btn" @click="fileInput?.click()">Add files</button>
-              <button v-if="allowFolder" type="button" class="dz-btn dz-btn--ghost" @click="folderInput?.click()">Add folder</button>
-            </div>
+        <p v-if="submitAttempted && errors.files" class="error" role="alert">{{ errors.files }}</p>
+        <p v-if="skipped.length" class="warning" role="status">
+          Skipped: {{ skipped.slice(0, 4).join(', ') }}<template v-if="skipped.length > 4"> and {{ skipped.length - 4 }} more</template>.
+          {{ def.label }} accepts {{ def.upload.hint }}.
+        </p>
+
+        <div v-if="files.length" class="files">
+          <div class="files__head">
+            <span>{{ files.length }} {{ files.length === 1 ? 'file' : 'files' }} · {{ formatBytes(totalBytes) }}</span>
+            <button type="button" class="link" :disabled="busy" @click="files = []">Remove all</button>
           </div>
-
-          <div v-if="uploadCfg?.cover" class="cover">
-            <h3 class="cover__title">Cover image</h3>
-            <div v-if="!coverFile" class="cover__empty" @click="coverInput?.click()">
-              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <path d="m21 15-5-5L5 21" />
-              </svg>
-              <span>Add a cover image</span>
-            </div>
-            <div v-else class="cover__file">
-              <span class="truncate">{{ coverFile.name }}</span>
-              <span class="cover__meta">{{ humanSize(coverFile.size) }}</span>
-              <button type="button" class="filelist__remove" @click="removeCover" title="Remove cover">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                  <path d="M18 6 6 18M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-          </div>
-
-          <input ref="fileInput" type="file" :accept="acceptAttr" :multiple="allowMultiple" hidden @change="onPickFiles">
-          <input ref="folderInput" type="file" webkitdirectory directory multiple hidden @change="onPickFolder">
-          <input ref="coverInput" type="file" accept="image/*" hidden @change="onPickCover">
+          <ul class="files__list">
+            <li v-for="item in files.slice(0, LIST_LIMIT)" :key="item.path" class="files__row">
+              <span class="files__name" :title="item.path">{{ item.path }}</span>
+              <span class="files__size">{{ formatBytes(item.file.size) }}</span>
+              <button type="button" class="files__remove" :disabled="busy" :aria-label="`Remove ${item.path}`" @click="removeFile(item.path)">×</button>
+            </li>
+            <li v-if="files.length > LIST_LIMIT" class="files__row files__row--more">and {{ files.length - LIST_LIMIT }} more</li>
+          </ul>
         </div>
 
-        <div class="form__column form__column--meta">
-          <h2 class="form__section-title">Details</h2>
-
-          <div class="field">
-            <label for="f-title">Title</label>
-            <input id="f-title" v-model="title" type="text" placeholder="Project Orchestral Jump">
-          </div>
-
-          <div class="field">
-            <label for="f-slug">Slug</label>
-            <input id="f-slug" v-model="slug" type="text" placeholder="orchestral-jump" @input="onSlugInput">
-            <p class="field__hint">Used in the page and file URLs: /resource/{{ slug || 'your-slug' }}</p>
-            <p class="field__hint">Used in the URL. Auto-generated from the title.</p>
-          </div>
-
-          <div class="field">
-            <label for="f-desc">Description</label>
-            <textarea id="f-desc" v-model="description" rows="3" placeholder="Short summary"></textarea>
-          </div>
-
-          <div class="field">
-            <label>Visibility</label>
-            <div class="choices">
-              <button
-                v-for="v in visibilityOptions"
-                :key="v.value"
-                type="button"
-                class="choice"
-                :class="{ 'choice--active': visibility === v.value }"
-                @click="visibility = v.value"
-              >
-                <span class="choice__label">{{ v.label }}</span>
-                <span class="choice__hint">{{ v.hint }}</span>
-              </button>
+        <div v-if="def.upload.cover" class="cover">
+          <h3 class="cover__title">Cover <span class="cover__opt">optional</span></h3>
+          <div class="cover__body">
+            <button type="button" class="cover__frame" :disabled="busy" :aria-label="coverFile ? 'Change cover image' : 'Add a cover image'" @click="coverInput?.click()">
+              <img v-if="coverPreview" :src="coverPreview" alt="">
+              <span v-else>Add image</span>
+            </button>
+            <div class="cover__text">
+              <p>Shown on cards, as album art and as the video poster.</p>
+              <p class="cover__meta">PNG, JPEG, WebP or GIF, up to {{ formatBytes(UPLOAD_LIMITS.MAX_COVER_BYTES) }}.</p>
+              <button v-if="coverFile" type="button" class="link" :disabled="busy" @click="clearCover">Remove cover</button>
+              <p v-if="coverError" class="error">{{ coverError }}</p>
             </div>
           </div>
+          <input ref="coverInput" type="file" hidden accept="image/png,image/jpeg,image/webp,image/gif" @change="onPickCover">
+        </div>
+      </section>
 
-          <div class="field">
-            <label>Status</label>
-            <div class="choices choices--compact">
-              <button
-                v-for="s in statusOptions"
-                :key="s.value"
-                type="button"
-                class="choice choice--compact"
-                :class="{ 'choice--active': status === s.value }"
-                @click="status = s.value"
-              >
-                {{ s.label }}
-              </button>
-            </div>
+      <section class="step" aria-labelledby="step-details">
+        <h2 id="step-details" class="step__title"><span class="step__num">03</span> Details</h2>
+
+        <div class="slug" :class="{ 'field--invalid': showSlugError }">
+          <label for="f-slug" class="slug__label">Address <span class="slug__req" aria-hidden="true">*</span></label>
+          <div class="slug__control">
+            <span class="slug__prefix" aria-hidden="true">/resource/</span>
+            <input
+              id="f-slug"
+              :value="slug"
+              type="text"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              :maxlength="64"
+              placeholder="your-resource"
+              :disabled="busy"
+              aria-required="true"
+              :aria-invalid="showSlugError ? 'true' : undefined"
+              aria-describedby="f-slug-status"
+              @input="onSlugInput"
+              @blur="onSlugBlur"
+            >
           </div>
+          <p id="f-slug-status" class="slug__status" :class="`slug__status--${showSlugError ? 'error' : slugState}`" aria-live="polite">
+            <template v-if="showSlugError">{{ errors.slug }}</template>
+            <template v-else-if="slugState === 'checking'">Checking…</template>
+            <template v-else-if="slugState === 'available'">Available · {{ siteUrl }}/resource/{{ slugify(slug) }}</template>
+            <template v-else-if="slugState === 'taken'">{{ slugMessage }}</template>
+            <template v-else>Lowercase letters, digits and hyphens. Spaces become hyphens. Filled in from the title until you edit it.</template>
+          </p>
+        </div>
 
-          <div class="field">
-            <label for="f-license">License</label>
-            <select id="f-license" v-model="license" class="select">
-              <option v-for="opt in licenseOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-            </select>
+        <ResourceDetailsForm
+          v-model="details"
+          :category="category"
+          :errors="errors"
+          :show-all-errors="submitAttempted"
+          :disabled="busy"
+        />
+      </section>
+
+      <div class="bar" role="region" aria-label="Upload">
+        <div class="bar__inner">
+          <div v-if="busy" class="bar__progress" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
+            <div class="bar__track"><div class="bar__fill" :style="{ width: `${percent}%` }" /></div>
+            <span class="bar__text">{{ phase === 'finishing' ? 'Finishing…' : `${percent}% · ${formatBytes(progress.loaded)} of ${formatBytes(progress.total)}` }}</span>
           </div>
-
-          <div class="field">
-            <label for="f-tags">Tags</label>
-            <input id="f-tags" v-model="tagsRaw" type="text" placeholder="music, orchestral, cinematic">
-            <p class="field__hint">Comma-separated.</p>
-          </div>
-
-          <div class="field">
-            <label for="f-attr">Attribution</label>
-            <input id="f-attr" v-model="attribution" type="text" placeholder="Composer name or required credit">
-          </div>
-
-          <div v-if="categoryDef && categoryDef.fields.length > 0" class="field field--wide">
-            <label>{{ categoryDef.label }} details</label>
-            <ResourceFields
-              :category="category!"
-              :model-value="metadata"
-              @update:model-value="metadata = $event"
-            />
+          <p v-else-if="failure" class="bar__msg bar__msg--error" role="alert">{{ failure }}</p>
+          <p v-else-if="submitAttempted && errorCount" class="bar__msg bar__msg--error" role="alert">
+            {{ errorCount === 1 ? '1 field needs attention.' : `${errorCount} fields need attention.` }}
+          </p>
+          <p v-else class="bar__msg">
+            {{ files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'}, ${formatBytes(totalBytes)}` : 'No files yet' }}
+          </p>
+          <div class="bar__actions">
+            <PillButton v-if="busy" size="sm" :disabled="phase === 'finishing'" @click="cancel">Cancel</PillButton>
+            <PillButton variant="filled" type="submit" :disabled="busy">
+              {{ busy ? 'Uploading…' : details.status === 'published' ? 'Upload and publish' : details.status === 'draft' ? 'Upload as draft' : 'Upload and archive' }}
+            </PillButton>
           </div>
         </div>
       </div>
-
-      <div v-if="rejected.length" class="alert alert--error" role="status">
-        Skipped files that {{ categoryDef?.label }} does not accept: {{ rejected.join(', ') }}
-      </div>
-      <div v-if="errorMessage" class="alert alert--error" role="alert">{{ errorMessage }}</div>
-      <div v-if="successMessage" class="alert alert--success" role="status">{{ successMessage }}</div>
-
-      <div v-if="saving" class="progress" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
-        <div class="progress__bar"><div class="progress__fill" :style="{ width: `${percent}%` }" /></div>
-        <div class="progress__text">
-          <span>{{ phase === 'finishing' ? 'Finishing…' : `Uploading ${percent}%` }}</span>
-          <span>{{ humanSize(progress.loaded) }} / {{ humanSize(progress.total) }}</span>
-        </div>
-      </div>
-
-      <div class="form__footer">
-        <button v-if="!saving" type="button" class="btn btn--ghost" @click="backToCategory">Back</button>
-        <button v-else type="button" class="btn btn--ghost" :disabled="phase === 'finishing'" @click="cancelUpload">Cancel upload</button>
-        <button type="button" class="btn btn--primary" :disabled="!canSubmit || saving" @click="submit">
-          <template v-if="saving">Uploading…</template>
-          <template v-else>{{ status === 'published' ? 'Upload and publish' : 'Upload' }}</template>
-        </button>
-      </div>
-    </section>
+    </form>
   </div>
 </template>
 
-<style scoped lang="scss">
-.progress {
-  margin-top: 1rem;
-}
-
-.form__column--dragging {
-  outline: 2px dashed var(--fg-muted);
-  outline-offset: 8px;
-  border-radius: var(--radius);
-}
-
-.progress__bar {
-  height: 6px;
-  background: var(--bg-hover);
-  border-radius: 3px;
-  overflow: hidden;
-}
-
-.progress__fill {
-  height: 100%;
-  background: var(--fg);
-  transition: width 0.2s linear;
-}
-
-.progress__text {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 0.4rem;
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  color: var(--fg-muted);
-}
-
+<style lang="scss" scoped>
 .upload {
-  max-width: 1200px;
+  max-width: 64rem;
   margin: 0 auto;
-  padding: 2rem 1.5rem 6rem;
 }
 
-.upload__header {
-  margin-bottom: 32px;
-}
-
-.upload__title {
-  margin: 0 0 6px;
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.upload__subtitle {
-  margin: 0;
-  color: var(--color-fg-muted, #a3a3a3);
-  font-size: 14px;
-}
-
-.picker {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 16px;
-}
-
-.picker__card {
+.upload__head {
   display: flex;
   flex-direction: column;
+  gap: 1rem;
+  margin-bottom: 3rem;
+}
+
+.step {
+  padding: 2rem 0;
+  border-top: 1px solid var(--line);
+
+  &__title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.85rem;
+    margin-bottom: 1.5rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  &__num {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 400;
+    color: var(--fg-dim);
+  }
+}
+
+.categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 0.6rem;
+}
+
+.category {
+  display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 22px;
-  background: var(--color-surface, #141414);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 14px;
-  color: inherit;
-  text-align: left;
+  gap: 0.9rem;
+  padding: 1rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   cursor: pointer;
-  transition: border-color 120ms, transform 120ms, background 120ms;
+  transition: border-color 0.2s var(--ease), background-color 0.2s var(--ease);
 
-  &:hover {
-    border-color: var(--color-accent, #8b5cf6);
-    background: rgba(245, 245, 246, 0.05);
-    transform: translateY(-2px);
+  &:hover { border-color: var(--line-strong); background: var(--surface-2); }
+  &:has(input:focus-visible) { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+  &--active {
+    border-color: var(--fg);
+    background: var(--surface-2);
   }
+
+  &__text { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+  &__label { font-size: 0.82rem; font-weight: 500; }
+  &__desc { font-size: 0.66rem; line-height: 1.55; color: var(--fg-muted); }
 }
 
-.picker__icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 12px;
-  background: rgba(245, 245, 246, 0.10);
-  color: var(--color-accent, #8b5cf6);
-  margin-bottom: 4px;
-}
+.layout { scroll-margin-top: calc(var(--header-h) + 1rem); }
 
-.picker__label {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.picker__desc {
-  font-size: 13px;
-  color: var(--color-fg-muted, #a3a3a3);
-  line-height: 1.5;
-}
-
-.picker__hint {
-  margin-top: 6px;
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  color: var(--color-fg-subtle, #6b7280);
-}
-
-.form {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.form__row--header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.form__back {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 8px;
-  background: transparent;
-  border: 1px solid var(--color-border, #262626);
-  color: var(--color-fg-muted, #a3a3a3);
-  font-size: 13px;
-  cursor: pointer;
-
-  &:hover { color: var(--color-fg, #e5e7eb); border-color: var(--color-border-strong, #404040); }
-}
-
-.form__category-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(245, 245, 246, 0.10);
-  color: var(--color-accent, #8b5cf6);
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.form__grid {
-  display: grid;
-  grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.2fr);
-  gap: 32px;
-
-  @media (max-width: 900px) {
-    grid-template-columns: 1fr;
-  }
-}
-
-.form__column {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-
-.form__section-title {
-  margin: 0 0 4px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-fg-muted, #a3a3a3);
-}
-
-.dropzone {
+.drop {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 48px 24px;
-  border: 2px dashed var(--color-border, #262626);
-  border-radius: 14px;
-  color: var(--color-fg-muted, #a3a3a3);
+  gap: 0.9rem;
+  padding: 2.25rem 1.5rem;
   text-align: center;
-  cursor: pointer;
-  transition: border-color 120ms, background 120ms;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
+  transition: border-color 0.2s var(--ease), background-color 0.2s var(--ease);
 
-  &:hover { border-color: var(--color-accent, #8b5cf6); background: rgba(245, 245, 246, 0.04); }
+  &--active { border-color: var(--fg); background: var(--surface-2); }
+  &.is-invalid { border-color: rgba(248, 113, 113, 0.6); }
+
+  &__title { font-size: 0.85rem; }
+  &__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; }
+  &__hint { font-size: 0.66rem; color: var(--fg-dim); }
 }
 
-.dropzone__title {
-  margin: 0;
-  font-size: 15px;
-  color: var(--color-fg, #e5e7eb);
+.error,
+.warning {
+  margin-top: 0.75rem;
+  font-size: 0.72rem;
+  line-height: 1.6;
 }
 
-.dropzone__hint {
-  margin: 0;
-  font-size: 12px;
-  color: var(--color-fg-muted, #a3a3a3);
-}
+.error { color: var(--danger); }
+.warning { color: var(--warning); }
 
-.dropzone__actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.dz-btn {
-  padding: 6px 14px;
-  border-radius: 8px;
-  background: var(--color-accent, #8b5cf6);
-  color: var(--color-on-accent);
-  border: none;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-
-  &:hover { background: var(--color-accent-hover, #a855f7); }
-
-  &--ghost {
-    background: transparent;
-    color: var(--color-fg, #e5e7eb);
-    border: 1px solid var(--color-border, #262626);
-
-    &:hover { background: var(--color-surface-2, #1a1a1a); }
-  }
-}
-
-.filelist {
-  background: var(--color-surface, #141414);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.filelist__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--color-border, #262626);
-  font-size: 12px;
-  color: var(--color-fg-muted, #a3a3a3);
-}
-
-.filelist__list {
-  list-style: none;
-  margin: 0;
+.link {
   padding: 0;
-  max-height: 260px;
-  overflow: auto;
-}
-
-.filelist__item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--color-border, #262626);
-  font-size: 13px;
-
-  &:last-child { border-bottom: none; }
-}
-
-.filelist__name {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-}
-
-.filelist__meta {
-  font-size: 11px;
-  color: var(--color-fg-muted, #a3a3a3);
-  font-variant-numeric: tabular-nums;
-}
-
-.filelist__remove {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  border: none;
-  background: transparent;
-  color: var(--color-fg-subtle, #6b7280);
+  font-family: inherit;
+  font-size: 0.68rem;
+  color: var(--fg-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: none;
+  border: 0;
   cursor: pointer;
 
-  &:hover { background: rgba(239, 68, 68, 0.1); color: #f87171; }
+  &:hover:not(:disabled) { color: var(--fg); }
+  &:disabled { opacity: 0.5; cursor: default; }
 }
 
-.filelist__actions {
-  display: flex;
-  gap: 8px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--color-border, #262626);
+.files {
+  margin-top: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+
+  &__head {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.75rem 1rem;
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+
+  &__list {
+    max-height: 18rem;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.5rem 0.6rem 0.5rem 1rem;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    border-bottom: 1px solid var(--line);
+
+    &:last-child { border-bottom: 0; }
+    &--more { display: block; color: var(--fg-dim); }
+  }
+
+  &__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  &__size { color: var(--fg-muted); }
+
+  &__remove {
+    width: 1.6rem;
+    height: 1.6rem;
+    font-size: 0.9rem;
+    color: var(--fg-dim);
+    background: none;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+
+    &:hover:not(:disabled) { color: var(--fg); background: var(--bg-hover); }
+  }
 }
 
 .cover {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+  margin-top: 1.75rem;
 
-.cover__title {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-fg-muted, #a3a3a3);
-}
+  &__title { margin-bottom: 0.75rem; font-size: 0.78rem; font-weight: 500; }
+  &__opt { margin-left: 0.4rem; font-weight: 300; color: var(--fg-dim); }
 
-.cover__empty {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px dashed var(--color-border, #262626);
-  border-radius: 10px;
-  color: var(--color-fg-muted, #a3a3a3);
-  font-size: 13px;
-  cursor: pointer;
-
-  &:hover { border-color: var(--color-accent, #8b5cf6); }
-}
-
-.cover__file {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 14px;
-  background: var(--color-surface, #141414);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 10px;
-  font-size: 13px;
-}
-
-.cover__meta {
-  font-size: 11px;
-  color: var(--color-fg-muted, #a3a3a3);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.field--wide {
-  grid-column: 1 / -1;
-}
-
-.field label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--color-fg-muted, #a3a3a3);
-  letter-spacing: 0.04em;
-}
-
-.field__hint {
-  margin: 0;
-  font-size: 11px;
-  color: var(--color-fg-subtle, #6b7280);
-}
-
-.field input,
-.field textarea,
-.field select,
-.select {
-  width: 100%;
-  padding: 10px 12px;
-  background: var(--color-surface-2, #1a1a1a);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 10px;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-
-  &:focus {
-    outline: none;
-    border-color: var(--color-accent, #8b5cf6);
-  }
-}
-
-.field textarea {
-  resize: vertical;
-  min-height: 72px;
-}
-
-.choices {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.choices--compact {
-  flex-direction: row;
-  flex-wrap: wrap;
-}
-
-.choice {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px 14px;
-  background: var(--color-surface-2, #1a1a1a);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 10px;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-
-  &:hover { border-color: var(--color-border-strong, #404040); }
-
-  &--active {
-    border-color: var(--color-accent, #8b5cf6);
-    background: rgba(245, 245, 246, 0.08);
+  &__body {
+    display: flex;
+    gap: 1.25rem;
+    align-items: flex-start;
   }
 
-  &--compact {
-    flex-direction: row;
+  &__frame {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    width: 10rem;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    font-family: inherit;
+    font-size: 0.68rem;
+    color: var(--fg-muted);
+    background: var(--surface);
+    border: 1px dashed var(--line-strong);
+    border-radius: var(--radius);
+    cursor: pointer;
+
+    img { width: 100%; height: 100%; object-fit: cover; }
+    &:hover:not(:disabled) { border-color: var(--fg); }
+  }
+
+  &__text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+  }
+
+  &__meta { color: var(--fg-dim); font-size: 0.66rem; }
+}
+
+.slug {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-bottom: 1.5rem;
+
+  &__label { font-size: 0.74rem; font-weight: 500; }
+  &__req { color: var(--fg-muted); }
+
+  &__control {
+    display: flex;
     align-items: center;
-    padding: 6px 14px;
-    font-size: 12px;
+    background: var(--surface);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    transition: border-color 0.15s var(--ease);
+
+    &:focus-within { border-color: var(--fg); }
+
+    .field--invalid & { border-color: rgba(248, 113, 113, 0.6); }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      padding: 0.75rem 0.9rem 0.75rem 0;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      background: transparent;
+      border: 0;
+      outline: none;
+
+      &::placeholder { color: rgba(245, 245, 246, 0.28); }
+    }
+  }
+
+  &__prefix {
+    padding-left: 0.9rem;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--fg-dim);
+  }
+
+  &__status {
+    font-size: 0.68rem;
+    line-height: 1.6;
+    color: var(--fg-dim);
+    overflow-wrap: anywhere;
+
+    &--checking { color: var(--fg-muted); }
+    &--available { color: var(--success); }
+    &--taken,
+    &--error { color: var(--danger); }
   }
 }
 
-.choice__label {
-  font-size: 13px;
-  font-weight: 500;
-}
+.bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  margin: 1rem calc(var(--gutter) * -1) 0;
+  padding: 0 var(--gutter);
+  background: rgba(10, 10, 11, 0.92);
+  border-top: 1px solid var(--line);
+  backdrop-filter: blur(12px);
 
-.choice__hint {
-  font-size: 11px;
-  color: var(--color-fg-muted, #a3a3a3);
-  line-height: 1.4;
-}
-
-.alert {
-  padding: 12px 16px;
-  border-radius: 10px;
-  font-size: 13px;
-
-  &--error {
-    background: rgba(239, 68, 68, 0.08);
-    border: 1px solid rgba(239, 68, 68, 0.25);
-    color: #fca5a5;
+  &__inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 0;
   }
 
-  &--success {
-    background: rgba(34, 197, 94, 0.08);
-    border: 1px solid rgba(34, 197, 94, 0.25);
-    color: #86efac;
-  }
-}
+  &__msg {
+    font-size: 0.72rem;
+    color: var(--fg-muted);
 
-.form__footer {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  padding-top: 8px;
-}
-
-.btn {
-  padding: 10px 20px;
-  border-radius: 10px;
-  border: 1px solid transparent;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 120ms, border-color 120ms;
-
-  &--primary {
-    background: var(--color-accent, #8b5cf6);
-    color: var(--color-on-accent);
-
-    &:hover:not(:disabled) { background: var(--color-accent-hover, #a855f7); }
+    &--error { color: var(--danger); }
   }
 
-  &--ghost {
-    background: transparent;
-    color: var(--color-fg, #e5e7eb);
-    border-color: var(--color-border, #262626);
-
-    &:hover:not(:disabled) { border-color: var(--color-border-strong, #404040); }
+  &__progress {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 12rem;
   }
 
-  &:disabled { opacity: 0.5; cursor: not-allowed; }
-}
-
-.truncate {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  &__track { height: 4px; overflow: hidden; background: var(--bg-hover); border-radius: 2px; }
+  &__fill { height: 100%; background: var(--fg); transition: width 0.2s linear; }
+  &__text { font-family: var(--font-mono); font-size: 0.66rem; color: var(--fg-muted); }
+  &__actions { display: flex; gap: 0.5rem; margin-left: auto; }
 }
 </style>

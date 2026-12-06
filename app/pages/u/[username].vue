@@ -213,10 +213,10 @@ function prettyHost(url: string): string {
 
 .profile__name {
   font-family: var(--font-sans);
-  font-weight: 700;
-  font-size: clamp(1.35rem, 3vw, 1.75rem);
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+  font-weight: 900;
+  font-size: clamp(1.8rem, 4.5vw, 2.8rem);
+  letter-spacing: -0.04em;
+  line-height: 1;
   color: var(--fg);
   overflow-wrap: anywhere;
 }

@@ -1,7 +1,6 @@
 <template>
   <div class="error-page">
     <div class="error-page__content">
-      <p class="error-page__eyebrow">Yannosay Resources</p>
       <h1 class="error-page__code">{{ code }}</h1>
       <p class="error-page__message">{{ message }}</p>
       <div class="error-page__actions">
@@ -53,15 +52,6 @@ const message = computed<string>(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-
-.error-page__eyebrow {
-  font-size: 0.6rem;
-  font-weight: 200;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: var(--accent);
-  margin-bottom: 1.5rem;
 }
 
 .error-page__code {

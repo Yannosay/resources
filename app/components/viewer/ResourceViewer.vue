@@ -193,6 +193,7 @@ onMounted(() => { if (videoEl.value?.error) videoError.value = true })
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
+  background: var(--surface);
 
   &--split {
     display: grid;
@@ -227,9 +228,7 @@ onMounted(() => { if (videoEl.value?.error) videoError.value = true })
   justify-content: space-between;
   padding: 0.75rem 1rem;
   font-size: 0.68rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--fg-dim);
+  color: var(--fg-muted);
   border-bottom: 1px solid var(--line);
 }
 

@@ -1,148 +1,146 @@
-<template>
-  <footer class="site-footer">
-    <div class="site-footer__inner">
-      <div class="site-footer__top">
-        <p class="site-footer__tagline">
-          Free assets published by Yannosay Productions.
-        </p>
+<script setup lang="ts">
+import SocialIcon, { type SocialId } from '~/components/ui/SocialIcon.vue'
 
-        <div class="site-footer__columns">
-          <div class="site-footer__column">
-            <p class="site-footer__column-title">Browse</p>
-            <NuxtLink to="/browse" class="site-footer__link">All resources</NuxtLink>
-            <NuxtLink to="/browse/images" class="site-footer__link">Images</NuxtLink>
-            <NuxtLink to="/browse/audio" class="site-footer__link">Audio</NuxtLink>
-            <NuxtLink to="/browse/code" class="site-footer__link">Code</NuxtLink>
-          </div>
-          <div class="site-footer__column">
-            <p class="site-footer__column-title">Legal</p>
-            <NuxtLink to="/legal/terms" class="site-footer__link">Terms</NuxtLink>
-            <NuxtLink to="/legal/privacy" class="site-footer__link">Privacy</NuxtLink>
-            <NuxtLink to="/legal/license" class="site-footer__link">Licensing</NuxtLink>
-            <NuxtLink to="/legal/dmca" class="site-footer__link">DMCA</NuxtLink>
-          </div>
-          <div class="site-footer__column">
-            <p class="site-footer__column-title">Elsewhere</p>
-            <a href="https://yannosay.com" class="site-footer__link" rel="noopener">Yannosay.com</a>
-            <a href="https://github.com/Yannosay" class="site-footer__link" rel="noopener noreferrer" target="_blank">GitHub</a>
-            <a href="https://discord.gg/SUvcrafTQm" class="site-footer__link" rel="noopener noreferrer" target="_blank">Discord</a>
-          </div>
+const currentYear = new Date().getFullYear()
+
+const links = [
+  { label: 'Browse', to: '/browse' },
+  { label: 'Terms', to: '/legal/terms' },
+  { label: 'About', to: '/about' },
+  { label: 'Privacy', to: '/legal/privacy' },
+  { label: 'Contact', to: '/contact' },
+  { label: 'Licensing', to: '/legal/license' },
+  { label: 'Yannosay.com', href: 'https://yannosay.com' },
+  { label: 'DMCA', to: '/legal/dmca' }
+] as const
+
+const socials: Array<{ id: SocialId; label: string; href: string }> = [
+  { id: 'discord', label: 'Discord', href: 'https://discord.gg/SUvcrafTQm' },
+  { id: 'github', label: 'GitHub', href: 'https://github.com/Yannosay' }
+]
+</script>
+
+<template>
+  <footer class="footer">
+    <div class="container">
+      <div class="footer__top">
+        <div class="footer__brand">
+          <a href="https://yannosay.com" class="footer__logo" aria-label="Yannosay Productions">
+            <img src="/assets/images/logo/yp_logo_full.svg" alt="" width="2071" height="115" decoding="async" loading="lazy">
+          </a>
+          <p class="footer__policy">
+            Free assets, made by people. Generative AI has no place in our art, music, video or writing.
+            <a href="https://yannosay.com/ai" class="footer__inline">Read our AI policy</a>
+          </p>
         </div>
+
+        <ul class="footer__links" role="list">
+          <li v-for="link in links" :key="link.label">
+            <a v-if="'href' in link" :href="link.href" class="footer__link">{{ link.label }}</a>
+            <NuxtLink v-else :to="link.to" class="footer__link">{{ link.label }}</NuxtLink>
+          </li>
+        </ul>
       </div>
 
-      <div class="site-footer__bottom">
-        <p class="site-footer__copy">&copy; {{ currentYear }} Yannosay Productions</p>
-        <NuxtLink to="/admin" class="site-footer__admin">Admin</NuxtLink>
+      <div class="footer__bottom">
+        <span>&copy; {{ currentYear }} Yannosay Productions</span>
+        <div class="footer__socials">
+          <a
+            v-for="s in socials"
+            :key="s.id"
+            :href="s.href"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="footer__social"
+            :aria-label="s.label"
+          >
+            <SocialIcon :name="s.id" />
+          </a>
+        </div>
       </div>
     </div>
   </footer>
 </template>
 
-<script setup lang="ts">
-import { computed } from 'vue'
-
-const currentYear = computed(() => new Date().getFullYear())
-</script>
-
 <style lang="scss" scoped>
-.site-footer {
+.footer {
+  padding: 4rem 0 2rem;
   border-top: 1px solid var(--line);
-  padding: 3rem 0 2rem;
-  margin-top: 5rem;
-}
 
-.site-footer__inner {
-  max-width: 78rem;
-  margin: 0 auto;
-  padding: 0 1.5rem;
-
-  @media (min-width: 768px) {
-    padding: 0 2rem;
-  }
-}
-
-.site-footer__top {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 2.5rem;
-  padding-bottom: 2rem;
-
-  @media (min-width: 768px) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4rem;
-  }
-}
-
-.site-footer__tagline {
-  color: var(--fg-muted);
-  font-size: 0.82rem;
-  line-height: 1.6;
-  max-width: 32ch;
-}
-
-.site-footer__columns {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.5rem;
-
-  @media (min-width: 520px) {
-    grid-template-columns: repeat(3, max-content);
+  &__top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
     gap: 2.5rem;
   }
-}
 
-.site-footer__column {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-  min-width: 0;
-}
+  &__logo {
+    display: inline-block;
 
-.site-footer__column-title {
-  font-size: 0.6rem;
-  font-weight: 500;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--fg-dim);
-  margin-bottom: 0.35rem;
-}
+    img {
+      display: block;
+      width: min(18rem, 70vw);
+      height: auto;
+    }
+  }
 
-.site-footer__link {
-  color: var(--fg-muted);
-  text-decoration: none;
-  font-size: 0.8rem;
-  transition: color 0.15s;
-}
+  &__policy {
+    max-width: 40ch;
+    margin-top: 1.25rem;
+    font-size: 0.72rem;
+    font-weight: 300;
+    line-height: 1.8;
+    color: var(--fg-muted);
+  }
 
-.site-footer__link:hover {
-  color: var(--fg);
-}
+  &__inline {
+    color: var(--fg);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 
-.site-footer__bottom {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding-top: 1.75rem;
-  border-top: 1px solid var(--line);
-}
+  &__links {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 0.75rem 3rem;
+    align-content: start;
+    list-style: none;
+  }
 
-.site-footer__copy {
-  color: var(--fg-dim);
-  font-size: 0.75rem;
-}
+  &__link {
+    font-size: 0.72rem;
+    color: var(--fg-muted);
+    transition: color 0.2s;
 
-.site-footer__admin {
-  color: var(--fg-dim);
-  font-size: 0.68rem;
-  letter-spacing: 0.15em;
-  text-transform: uppercase;
-  text-decoration: none;
-  transition: color 0.15s;
-}
+    &:hover { color: var(--fg); }
+  }
 
-.site-footer__admin:hover {
-  color: var(--fg);
+  &__bottom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 3.5rem;
+    padding-top: 1.5rem;
+    font-size: 0.64rem;
+    color: var(--fg-dim);
+    border-top: 1px solid var(--line);
+  }
+
+  &__socials {
+    display: flex;
+    gap: 0.25rem;
+  }
+
+  &__social {
+    width: 36px;
+    height: 36px;
+    padding: 10px;
+    color: var(--fg-dim);
+    transition: color 0.2s;
+
+    &:hover { color: var(--fg); }
+  }
 }
 </style>

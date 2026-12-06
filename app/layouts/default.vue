@@ -19,11 +19,13 @@ import LayoutSiteFooter from '~/components/layout/SiteFooter.vue'
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  background-color: var(--black);
-  color: var(--white);
+  background-color: var(--bg);
+  color: var(--fg);
 }
 
 .site-main {
   flex: 1 1 0%;
+  padding-top: var(--header-h);
+  overflow-x: clip;
 }
 </style>

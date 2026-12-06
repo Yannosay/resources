@@ -1,7 +1,6 @@
 <template>
   <div class="auth-page">
     <form class="auth-card" @submit.prevent="submit">
-      <p class="auth-card__eyebrow">Team access</p>
       <h1 class="auth-card__title">Sign in</h1>
       <p class="auth-card__lede">Sign in with your team username and password.</p>
 
@@ -111,7 +110,6 @@ async function submit(): Promise<void> {
 
 .auth-page { @include auth.auth-page; }
 .auth-card { @include auth.auth-card; }
-.auth-card__eyebrow { @include auth.auth-eyebrow; }
 .auth-card__title { @include auth.auth-title; }
 .auth-card__lede { @include auth.auth-lede; }
 .auth-card__field { @include auth.auth-field; }

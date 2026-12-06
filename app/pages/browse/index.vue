@@ -5,6 +5,7 @@ import type { PublicResourceSummary } from '~~/shared/resource'
 import ResourceCard from '~/components/ui/ResourceCard.vue'
 
 useHead({ title: 'Browse' })
+useSeoMeta({ description: 'Browse every public resource from Yannosay Productions by category, or search the library.' })
 
 const route = useRoute()
 const router = useRouter()
@@ -81,146 +82,84 @@ const groupedByCategory = computed(() =>
 )
 
 const isGrouped = computed(() => activeCategory.value === 'all' && searchQuery.value.trim().length === 0)
+
+function clearFilters(): void {
+  searchQuery.value = ''
+  activeCategory.value = 'all'
+  teamFilter.value = 'all'
+}
 const teamCount = computed(() => teamResources.value.length)
 </script>
 
-<template>
-  <div class="browse">
-    <header class="browse__header">
-      <div class="browse__heading">
-        <h1>Browse</h1>
-        <p v-if="libraryMode === 'public'">Public assets anyone can download.</p>
-        <p v-else>Team library: internal, closed and unpublished resources you can access.</p>
-      </div>
 
-      <div class="browse__library-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          class="library-tab"
-          :class="{ 'library-tab--active': libraryMode === 'public' }"
-          :aria-selected="libraryMode === 'public'"
-          @click="libraryMode = 'public'"
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-          </svg>
-          Public
-        </button>
-        <button
-          v-if="authenticated"
-          type="button"
-          role="tab"
-          class="library-tab"
-          :class="{ 'library-tab--active': libraryMode === 'team' }"
-          :aria-selected="libraryMode === 'team'"
-          @click="libraryMode = 'team'"
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z" />
-            <path d="M4 21a8 8 0 0 1 16 0" />
-          </svg>
-          Team library
-          <span v-if="teamCount > 0" class="library-tab__count">{{ teamCount }}</span>
-        </button>
-      </div>
+<template>
+  <div class="container browse">
+    <header class="browse__head">
+      <h1 class="display">{{ libraryMode === 'team' ? 'Team library' : 'Library' }}<em>.</em></h1>
+      <p class="lede">
+        <template v-if="libraryMode === 'team'">Internal, closed and unpublished resources you have access to. Only signed-in team members see this view.</template>
+        <template v-else>Everything Yannosay Productions has published. Free to download, licensed per resource.</template>
+      </p>
     </header>
 
-    <div v-if="libraryMode === 'team' && authenticated" class="member-filters" role="tablist">
-      <button
-        type="button"
-        role="tab"
-        class="member-tab"
-        :class="{ 'member-tab--active': teamFilter === 'all' }"
-        :aria-selected="teamFilter === 'all'"
-        @click="teamFilter = 'all'"
-      >All</button>
-      <button
-        type="button"
-        role="tab"
-        class="member-tab"
-        :class="{ 'member-tab--active': teamFilter === 'intern' }"
-        :aria-selected="teamFilter === 'intern'"
-        @click="teamFilter = 'intern'"
-      >Internal</button>
-      <button
-        type="button"
-        role="tab"
-        class="member-tab"
-        :class="{ 'member-tab--active': teamFilter === 'closed' }"
-        :aria-selected="teamFilter === 'closed'"
-        @click="teamFilter = 'closed'"
-      >Closed</button>
-      <button
-        type="button"
-        role="tab"
-        class="member-tab"
-        :class="{ 'member-tab--active': teamFilter === 'draft' }"
-        :aria-selected="teamFilter === 'draft'"
-        @click="teamFilter = 'draft'"
-      >Unpublished</button>
+    <div v-if="authenticated" class="tabs" role="tablist" aria-label="Library">
+      <button type="button" role="tab" class="tabs__tab" :aria-selected="libraryMode === 'public'" @click="libraryMode = 'public'">Public</button>
+      <button type="button" role="tab" class="tabs__tab" :aria-selected="libraryMode === 'team'" @click="libraryMode = 'team'">
+        Team <span class="tabs__count">{{ teamCount }}</span>
+      </button>
     </div>
 
-    <div class="browse__controls">
-      <div class="browse__search-wrap">
-        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        <input
-          v-model="searchQuery"
-          class="browse__search"
-          type="search"
-          placeholder="Search resources..."
-          aria-label="Search resources"
-        >
+    <div class="tools">
+      <div class="search">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        <label for="browse-search" class="visually-hidden">Search</label>
+        <input id="browse-search" v-model="searchQuery" type="search" placeholder="Search titles, descriptions, tags and people" autocomplete="off">
       </div>
 
-      <div class="browse__pills" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          class="browse__pill"
-          :class="{ 'browse__pill--active': activeCategory === 'all' }"
-          :aria-selected="activeCategory === 'all'"
-          @click="activeCategory = 'all'"
-        >All</button>
+      <div class="cats" role="tablist" aria-label="Category">
+        <button type="button" role="tab" class="cats__item" :aria-selected="activeCategory === 'all'" @click="activeCategory = 'all'">
+          All <span class="cats__count">{{ scoped.length }}</span>
+        </button>
         <button
           v-for="c in categories"
           :key="c.value"
           type="button"
           role="tab"
-          class="browse__pill"
-          :class="{ 'browse__pill--active': activeCategory === c.value }"
+          class="cats__item"
           :aria-selected="activeCategory === c.value"
+          :disabled="!categoryCounts.get(c.value)"
           @click="activeCategory = c.value"
-        >{{ c.label }}<span v-if="categoryCounts.get(c.value)" class="browse__pill-count">{{ categoryCounts.get(c.value) }}</span></button>
+        >
+          {{ c.label }} <span class="cats__count">{{ categoryCounts.get(c.value) ?? 0 }}</span>
+        </button>
+      </div>
+
+      <div v-if="libraryMode === 'team'" class="cats cats--sub" role="tablist" aria-label="Access">
+        <button type="button" role="tab" class="cats__item" :aria-selected="teamFilter === 'all'" @click="teamFilter = 'all'">Everything</button>
+        <button type="button" role="tab" class="cats__item" :aria-selected="teamFilter === 'intern'" @click="teamFilter = 'intern'">Internal</button>
+        <button type="button" role="tab" class="cats__item" :aria-selected="teamFilter === 'closed'" @click="teamFilter = 'closed'">Closed</button>
+        <button type="button" role="tab" class="cats__item" :aria-selected="teamFilter === 'draft'" @click="teamFilter = 'draft'">Unpublished</button>
       </div>
     </div>
 
-    <p class="browse__count">
-      {{ filtered.length }} {{ filtered.length === 1 ? 'resource' : 'resources' }}
+    <p class="count" aria-live="polite">
+      {{ pending ? 'Loading…' : `${filtered.length} ${filtered.length === 1 ? 'resource' : 'resources'}` }}
     </p>
 
-    <div v-if="!pending && filtered.length === 0" class="browse__empty">
-      <p class="browse__empty-title">
-        <template v-if="libraryMode === 'team'">Nothing in the team library for this view.</template>
-        <template v-else>No resources match</template>
-      </p>
-      <p class="browse__empty-text">
-        <template v-if="libraryMode === 'team'">Switch the filter or open a different category.</template>
-        <template v-else>Try a different category or clear your search.</template>
-      </p>
+    <div v-if="!pending && filtered.length === 0" class="empty">
+      <p class="empty__title">Nothing matches.</p>
+      <p class="empty__text">Try another word or category.</p>
+      <button type="button" class="empty__reset" @click="clearFilters">Clear filters</button>
     </div>
 
     <template v-else-if="isGrouped">
-      <section v-for="group in groupedByCategory" :key="group.category" class="browse__group">
-        <h2 class="browse__group-title">
-          {{ group.label }}
-          <span class="browse__group-count">({{ group.resources.length }})</span>
-        </h2>
-        <div class="browse__grid">
+      <section v-for="group in groupedByCategory" :key="group.category" class="group">
+        <header class="group__head">
+          <h2 class="group__title">{{ group.label }}</h2>
+          <NuxtLink v-if="libraryMode === 'public'" :to="`/browse/${group.category}`" class="group__link">{{ group.resources.length }} &rarr;</NuxtLink>
+          <span v-else class="group__link">{{ group.resources.length }}</span>
+        </header>
+        <div class="grid">
           <ResourceCard
             v-for="r in group.resources"
             :key="r.slug"
@@ -232,13 +171,13 @@ const teamCount = computed(() => teamResources.value.length)
       </section>
     </template>
 
-    <div v-else class="browse__grid">
+    <div v-else class="grid">
       <ResourceCard
         v-for="r in filtered"
         :key="r.slug"
         :resource="r"
         :show-visibility-badge="libraryMode === 'team'"
-            :show-status-badge="libraryMode === 'team'"
+        :show-status-badge="libraryMode === 'team'"
       />
     </div>
   </div>
@@ -246,214 +185,201 @@ const teamCount = computed(() => teamResources.value.length)
 
 <style scoped lang="scss">
 .browse {
-  max-width: 78rem;
-  margin: 0 auto;
-  padding: 3rem 1.5rem 5rem;
+  padding-top: clamp(3.5rem, 8vw, 6rem);
+  padding-bottom: 6rem;
 
-  @media (min-width: 768px) { padding-inline: 2rem; }
+  &__head {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    margin-bottom: 2.5rem;
+  }
 }
 
-.browse__header {
+.tabs {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
-  flex-wrap: wrap;
+  gap: 1.75rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--line);
+
+  &__tab {
+    position: relative;
+    padding: 0.7rem 0;
+    font-family: inherit;
+    font-size: 0.78rem;
+    color: var(--fg-muted);
+    background: none;
+    border: 0;
+    cursor: pointer;
+
+    &::after {
+      content: '';
+      position: absolute;
+      right: 0;
+      bottom: -1px;
+      left: 0;
+      height: 1px;
+      background: var(--fg);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.35s var(--ease-out);
+    }
+
+    &:hover { color: var(--fg); }
+
+    &[aria-selected='true'] {
+      color: var(--fg);
+
+      &::after { transform: scaleX(1); }
+    }
+  }
+
+  &__count {
+    margin-left: 0.3rem;
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    color: var(--fg-dim);
+  }
 }
 
-.browse__heading {
-  h1 {
-    margin: 0 0 4px;
-    font-size: 32px;
+.tools {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  transition: border-color 0.2s var(--ease);
+
+  &:focus-within { border-color: var(--fg); }
+
+  svg { flex-shrink: 0; color: var(--fg-dim); }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 0.85rem 0;
+    font-size: 0.8rem;
+    background: transparent;
+    border: 0;
+    outline: none;
+
+    &::placeholder { color: var(--fg-dim); }
+    &::-webkit-search-cancel-button { filter: invert(1); }
+  }
+}
+
+.cats {
+  display: flex;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 0.15rem;
+
+  &::-webkit-scrollbar { display: none; }
+
+  &__item {
+    flex-shrink: 0;
+    padding: 0.5rem 0.9rem;
+    font-family: inherit;
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s, background-color 0.2s;
+
+    &:hover:not(:disabled) { color: var(--fg); border-color: var(--line-strong); }
+    &:disabled { opacity: 0.35; cursor: default; }
+
+    &[aria-selected='true'] {
+      color: var(--bg);
+      background: var(--fg);
+      border-color: var(--fg);
+
+      .cats__count { color: rgba(10, 10, 11, 0.55); }
+    }
+  }
+
+  &__count {
+    margin-left: 0.25rem;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    color: var(--fg-dim);
+  }
+
+  &--sub .cats__item { font-size: 0.66rem; }
+}
+
+.count {
+  margin: 2rem 0 1rem;
+  font-size: 0.68rem;
+  color: var(--fg-dim);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 3rem 0;
+  border-top: 1px solid var(--line);
+
+  &__title { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; }
+  &__text { font-size: 0.78rem; color: var(--fg-muted); }
+
+  &__reset {
+    margin-top: 0.5rem;
+    padding: 0;
+    font-family: inherit;
+    font-size: 0.72rem;
+    color: var(--fg);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    background: none;
+    border: 0;
+    cursor: pointer;
+  }
+}
+
+.group {
+  padding: 2rem 0 1rem;
+  border-top: 1px solid var(--line);
+
+  &__head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 1.25rem;
+  }
+
+  &__title {
+    font-size: 1.15rem;
     font-weight: 700;
     letter-spacing: -0.02em;
   }
 
-  p {
-    margin: 0;
-    color: var(--color-fg-muted, #a3a3a3);
-    font-size: 14px;
-  }
-}
-
-.browse__library-tabs {
-  display: inline-flex;
-  padding: 4px;
-  background: var(--color-surface-2, #1a1a1a);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 999px;
-}
-
-.library-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: transparent;
-  border: none;
-  color: var(--color-fg-muted, #a3a3a3);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 120ms, color 120ms;
-
-  &:hover { color: var(--color-fg, #e5e7eb); }
-
-  &--active {
-    background: var(--color-bg, #0a0a0a);
-    color: var(--color-fg, #e5e7eb);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  }
-}
-
-.library-tab__count {
-  font-size: 11px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.member-filters {
-  display: inline-flex;
-  gap: 4px;
-  margin-top: 20px;
-  padding: 4px;
-  background: var(--color-surface-2, #1a1a1a);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 999px;
-}
-
-.member-tab {
-  padding: 5px 14px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--color-fg-muted, #a3a3a3);
-  font-size: 12px;
-  cursor: pointer;
-
-  &:hover { color: var(--color-fg, #e5e7eb); }
-
-  &--active {
-    background: var(--color-fg, #e5e7eb);
-    color: var(--color-bg, #0a0a0a);
-  }
-}
-
-.browse__controls {
-  margin-top: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.browse__search-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-
-  svg {
-    position: absolute;
-    left: 14px;
-    color: var(--color-fg-muted, #a3a3a3);
-    pointer-events: none;
-  }
-}
-
-.browse__search {
-  width: 100%;
-  padding: 10px 14px 10px 42px;
-  background: var(--color-surface-2, #1a1a1a);
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 10px;
-  color: inherit;
-  font: inherit;
-
-  &:focus {
-    outline: none;
-    border-color: var(--line-strong);
-  }
-}
-
-.browse__pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.browse__pill {
-  padding: 6px 14px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--color-fg-muted, #a3a3a3);
-  background: transparent;
-  border: 1px solid var(--color-border, #262626);
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background 120ms, color 120ms, border-color 120ms;
-
-  &:hover {
-    color: var(--color-fg, #e5e7eb);
-    border-color: var(--color-border-strong, #404040);
+  &__link {
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    color: var(--fg-dim);
+    transition: color 0.2s;
   }
 
-  &--active {
-    color: var(--color-bg, #0a0a0a);
-    background: var(--color-fg, #e5e7eb);
-    border-color: var(--color-fg, #e5e7eb);
-  }
+  a.group__link:hover { color: var(--fg); }
 }
 
-.browse__pill-count {
-  margin-left: 0.4rem;
-  font-size: 0.65rem;
-  opacity: 0.6;
-}
-
-.browse__count {
-  margin: 20px 0 16px;
-  font-size: 13px;
-  color: var(--color-fg-muted, #a3a3a3);
-}
-
-.browse__empty {
-  margin: 60px 0;
-  text-align: center;
-}
-
-.browse__empty-title {
-  margin: 0 0 6px;
-  font-weight: 600;
-  font-size: 15px;
-}
-
-.browse__empty-text {
-  margin: 0;
-  color: var(--color-fg-muted, #a3a3a3);
-  font-size: 13px;
-}
-
-.browse__group {
-  margin-top: 32px;
-}
-
-.browse__group-title {
-  margin: 0 0 14px;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.browse__group-count {
-  font-weight: 400;
-  color: var(--color-fg-muted, #a3a3a3);
-  margin-left: 6px;
-}
-
-.browse__grid {
+.grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 1.25rem;
 }
 </style>
