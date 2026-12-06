@@ -203,13 +203,30 @@ export function coverUrl(record: ResourceRecord): string | null {
   return record.coverKey ? `/c/${record.slug}` : null
 }
 
-/** Image shown on cards: the image itself for image resources, otherwise the cover. */
+/** Image shown on cards: the generated thumbnail, else the image itself, else the cover. */
 export function thumbnailUrl(record: ResourceRecord): string | null {
+  if (record.thumbKey) {
+    // The version changes whenever the thumbnail does, so it can be cached for long.
+    const version = record.thumbKey.split('/').pop()?.split('.')[0] ?? '0'
+    return `/t/${record.slug}?v=${version}`
+  }
   const primaryName = record.originalFilename || `x.${record.extension}`
   if (fileKindFor(primaryName, record.mimeType) === 'image') {
     return `/f/${record.slug}/${encodePath(primaryName)}`
   }
   return coverUrl(record)
+}
+
+/**
+ * What a thumbnail should be rendered from: the cover, else the primary file
+ * when it is an image or a video. Null when there is nothing visual.
+ */
+export function thumbnailSource(record: ResourceRecord): { url: string; kind: 'image' | 'video' } | null {
+  if (record.coverKey) return { url: `/c/${record.slug}`, kind: 'image' }
+  const primaryName = record.originalFilename || `x.${record.extension}`
+  const kind = fileKindFor(primaryName, record.mimeType)
+  if (kind === 'image' || kind === 'video') return { url: `/f/${record.slug}/${encodePath(primaryName)}`, kind }
+  return null
 }
 
 export function toPublicFile(slug: string, file: ResolvedFile): PublicResourceFile {

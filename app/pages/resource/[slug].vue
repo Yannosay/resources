@@ -4,6 +4,8 @@ import { CATEGORY_DEFS } from '~~/shared/resource'
 import type { PublicResourceDetail } from '~~/shared/resource'
 import ResourceViewer from '~/components/viewer/ResourceViewer.vue'
 import CategoryIcon from '~/components/ui/CategoryIcon.vue'
+import ResourceCard from '~/components/ui/ResourceCard.vue'
+import type { PublicResourceSummary } from '~~/shared/resource'
 import { STATUS_LABELS, VISIBILITY_LABELS, formatBytes, formatCount, formatDate } from '~/utils/format'
 
 const route = useRoute()
@@ -58,6 +60,16 @@ async function copy(kind: 'url' | 'html'): Promise<void> {
     copied.value = null
   }
 }
+
+// useFetch unwraps refs and computeds in `query`, not plain functions.
+const relatedCategory = computed(() => r.value.category)
+const { data: relatedData } = useFetch<{ resources: PublicResourceSummary[] }>('/api/public/resources', {
+  key: () => `related-${relatedCategory.value}`,
+  query: { category: relatedCategory, limit: 5 },
+  lazy: true,
+  default: () => ({ resources: [] })
+})
+const related = computed(() => (relatedData.value?.resources ?? []).filter(x => x.slug !== r.value.slug).slice(0, 4))
 
 const avatarFailed = ref(false)
 const ownerInitial = computed(() => (r.value.ownerDisplayName || r.value.ownerUsername || '?').charAt(0).toUpperCase())
@@ -191,6 +203,16 @@ useHead({ link: [{ rel: 'canonical', href: `${siteUrl}/resource/${slug.value}` }
         </NuxtLink>
       </aside>
     </div>
+
+    <section v-if="related.length" class="related" aria-labelledby="related-title">
+      <div class="related__head">
+        <h2 id="related-title" class="section__title">More {{ categoryDef.label.toLowerCase() }}</h2>
+        <NuxtLink :to="`/browse/${r.category}`" class="related__all">View all &rarr;</NuxtLink>
+      </div>
+      <div class="related__grid">
+        <ResourceCard v-for="item in related" :key="item.slug" :resource="item" />
+      </div>
+    </section>
   </div>
 </template>
 
@@ -462,6 +484,32 @@ useHead({ link: [{ rel: 'canonical', href: `${siteUrl}/resource/${slug.value}` }
     padding: 0.4rem 0.7rem;
     font-size: 0.7rem;
   }
+}
+
+.related {
+  margin-top: 4rem;
+  padding-top: 2.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.related__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.related__all {
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+
+  &:hover { color: var(--fg); }
+}
+
+.related__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 1.25rem;
 }
 
 .owner {

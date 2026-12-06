@@ -1,7 +1,7 @@
 import { getResourceRecord } from '../../../utils/resource-store'
 import { getUser } from '../../../utils/auth/users'
 import { requireSession } from '../../../utils/auth/session'
-import { coverUrl, resolveFiles, toPublicFile } from '../../../utils/resource-files'
+import { coverUrl, resolveFiles, thumbnailSource, thumbnailUrl, toPublicFile } from '../../../utils/resource-files'
 
 export default defineEventHandler(async (event) => {
   const session = await requireSession(event)
@@ -55,6 +55,9 @@ export default defineEventHandler(async (event) => {
     updatedAt: record.updatedAt,
     publishedAt: record.publishedAt,
     files,
-    coverUrl: coverUrl(record)
+    coverUrl: coverUrl(record),
+    thumbnailUrl: thumbnailUrl(record),
+    hasThumbnail: record.thumbKey !== null,
+    thumbnailSource: thumbnailSource(record)
   }
 })

@@ -34,12 +34,22 @@
           in response to a specific incident.
         </p>
 
-        <h3>Admin cookies</h3>
+        <h3>Team cookies</h3>
         <p>
-          The administrative interface at <code>/admin</code> sets a
-          single HttpOnly session cookie when an administrator signs in.
-          Public visitors never receive this cookie. It is not used for
-          tracking and is deleted on sign-out or after 8 hours of inactivity.
+          The team area at <code>/admin</code> sets a single HttpOnly
+          session cookie when a team member signs in. Public visitors never
+          receive this cookie. It is not used for tracking and is deleted on
+          sign-out, or expires after 8 hours (30 days if &ldquo;remember
+          me&rdquo; was chosen).
+        </p>
+
+        <h3>Team activity log</h3>
+        <p>
+          For security, actions by signed-in team members (sign-ins,
+          password changes, and changes to resources, members and invites)
+          are recorded with the member&rsquo;s username, the time and the IP
+          address the request came from. This log is visible only to
+          administrators. It contains no data about public visitors.
         </p>
 
         <h2>What we do not store</h2>

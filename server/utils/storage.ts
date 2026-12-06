@@ -19,8 +19,15 @@ export interface UploadedPart {
   etag: string
 }
 
+export interface ListedObject {
+  key: string
+  size: number
+  uploaded: number
+}
+
 export interface ListResult {
   keys: string[]
+  objects: ListedObject[]
   cursor?: string
 }
 
@@ -61,7 +68,7 @@ interface CloudflareR2Bucket {
   get(key: string, options?: { range?: ByteRange }): Promise<CloudflareR2ObjectBody | null>
   head(key: string): Promise<CloudflareR2Object | null>
   delete(key: string): Promise<void>
-  list(options: { prefix: string; limit?: number; cursor?: string }): Promise<{ objects: Array<{ key: string }>; truncated: boolean; cursor?: string }>
+  list(options: { prefix: string; limit?: number; cursor?: string }): Promise<{ objects: Array<{ key: string; size: number; uploaded: Date }>; truncated: boolean; cursor?: string }>
   createMultipartUpload(key: string, options?: { httpMetadata?: { contentType?: string } }): Promise<CloudflareR2MultipartUpload>
   resumeMultipartUpload(key: string, uploadId: string): CloudflareR2MultipartUpload
 }
@@ -188,7 +195,11 @@ function createLocalBackend(): StorageBackend {
       const start = options?.cursor ? Number(options.cursor) : 0
       const limit = options?.limit ?? 1000
       const keys = matching.slice(start, start + limit)
-      return { keys, cursor: start + limit < matching.length ? String(start + limit) : undefined }
+      const objects = await Promise.all(keys.map(async (key) => {
+        const stat = await fs.stat(join(LOCAL_DATA_DIR, key))
+        return { key, size: stat.size, uploaded: stat.mtimeMs }
+      }))
+      return { keys, objects, cursor: start + limit < matching.length ? String(start + limit) : undefined }
     },
     async createMultipart(key, contentType) {
       const uploadId = crypto.randomUUID()
@@ -251,7 +262,11 @@ function createCloudflareBackend(bucket: CloudflareR2Bucket): StorageBackend {
     },
     async list(prefix, options) {
       const page = await bucket.list({ prefix, limit: options?.limit ?? 1000, cursor: options?.cursor })
-      return { keys: page.objects.map(o => o.key), cursor: page.truncated ? page.cursor : undefined }
+      return {
+        keys: page.objects.map(o => o.key),
+        objects: page.objects.map(o => ({ key: o.key, size: o.size, uploaded: new Date(o.uploaded).getTime() })),
+        cursor: page.truncated ? page.cursor : undefined
+      }
     },
     async createMultipart(key, contentType) {
       const upload = await bucket.createMultipartUpload(key, { httpMetadata: { contentType } })

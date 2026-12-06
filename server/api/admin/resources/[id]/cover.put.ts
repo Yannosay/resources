@@ -23,8 +23,10 @@ export default defineEventHandler(async (event) => {
   const storage = getStorage(event)
   await storage.put(key, bytes, mime)
   const previous = record.coverKey
-  await putResourceRecord(event, { ...record, coverKey: key, coverMimeType: mime, updatedAt: new Date().toISOString() })
+  // A new cover means a new thumbnail; the editor's browser renders it next.
+  await putResourceRecord(event, { ...record, coverKey: key, coverMimeType: mime, thumbKey: null, updatedAt: new Date().toISOString() })
   if (previous && previous !== key) await storage.delete(previous).catch(() => undefined)
+  if (record.thumbKey) await storage.delete(record.thumbKey).catch(() => undefined)
   recordAudit(event, 'resource.cover_changed', { actor: session.username, target: record.slug, details: { action: 'set', bytes: bytes.byteLength } })
   return { ok: true, coverUrl: `/c/${record.slug}` }
 })

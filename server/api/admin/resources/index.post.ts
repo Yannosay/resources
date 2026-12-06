@@ -214,6 +214,7 @@ export default defineEventHandler(async (event) => {
       primaryFileKey: primary.key,
       coverKey,
       coverMimeType: coverMimeStored,
+      thumbKey: null,
       assetPrefix: assetPrefixFor(slug),
       storageKey: '',
       ownerUsername: session.username,

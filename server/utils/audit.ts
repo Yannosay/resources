@@ -25,6 +25,7 @@ export type AuditAction =
   | 'user.deleted'
   | 'invite.created'
   | 'invite.revoked'
+  | 'storage.cleaned'
 
 export interface AuditEntry {
   id: string

@@ -7,6 +7,8 @@ import ResourceFields from '~/components/resource/ResourceFields.vue'
 import CategoryIcon from '~/components/ui/CategoryIcon.vue'
 import { formatBytes } from '~/utils/format'
 import { errorMessage as describeError, itemsFromDrop, pathOf, uploadFiles, type UploadItem } from '~/utils/uploader'
+import { generateThumbnail } from '~/utils/thumbnail'
+import { fileKindFor } from '~~/shared/resource'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 
@@ -227,6 +229,16 @@ async function submit(): Promise<void> {
         await router.push({ path: `/admin/resource/${result.slug}`, query: { notice: `Uploaded, but the cover failed: ${describeError(err)}` } })
         return
       }
+    }
+    // Thumbnail from local data: no need to download what was just uploaded.
+    const visual = coverFile.value
+      ? { file: coverFile.value, kind: 'image' as const }
+      : files.value.map(i => ({ file: i.file, kind: fileKindFor(i.path) }))
+        .find((c): c is { file: File; kind: 'image' | 'video' } => c.kind === 'image' || c.kind === 'video')
+    if (visual) {
+      phase.value = 'finishing'
+      const url = URL.createObjectURL(visual.file)
+      try { await generateThumbnail(result.slug, { url, kind: visual.kind }) } finally { URL.revokeObjectURL(url) }
     }
     successMessage.value = 'Resource uploaded.'
     await router.push(`/admin/resource/${result.slug}`)

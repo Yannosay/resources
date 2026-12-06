@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CATEGORY_DEFS, RESOURCE_LICENSES } from '~~/shared/resource'
 import type { ResourceCategory, ResourceVisibility, ResourceStatus } from '~~/shared/resource'
@@ -8,6 +8,7 @@ import CategoryIcon from '~/components/ui/CategoryIcon.vue'
 import ResourceMediaPanel from '~/components/admin/ResourceMediaPanel.vue'
 import { errorMessage as describeError } from '~/utils/uploader'
 import { STATUS_LABELS, VISIBILITY_LABELS } from '~/utils/format'
+import { generateThumbnail } from '~/utils/thumbnail'
 import type { PublicResourceFile } from '~~/shared/resource'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
@@ -36,6 +37,8 @@ interface AdminResource {
   publishedAt: string | null
   files: PublicResourceFile[]
   coverUrl: string | null
+  hasThumbnail: boolean
+  thumbnailSource: { url: string; kind: 'image' | 'video' } | null
 }
 
 const route = useRoute()
@@ -73,7 +76,9 @@ const tagsRaw = ref('')
 const attribution = ref('')
 const metadata = ref<Record<string, string | number>>({})
 
-watch(rawResource, (r) => {
+// The form is filled when a resource loads and after saving, but not on
+// background refreshes (thumbnail, cover, files), which would discard edits.
+function fillForm(r: AdminResource | null | undefined): void {
   if (!r) return
   title.value = r.title
   description.value = r.description ?? ''
@@ -83,7 +88,8 @@ watch(rawResource, (r) => {
   tagsRaw.value = (r.tags ?? []).join(', ')
   attribution.value = r.attribution ?? ''
   metadata.value = { ...(r.metadata ?? {}) }
-}, { immediate: true })
+}
+watch(() => rawResource.value?.slug, () => fillForm(rawResource.value), { immediate: true })
 
 const category = computed<ResourceCategory>(() => rawResource.value?.category ?? 'other')
 const categoryDef = computed(() => CATEGORY_DEFS[category.value])
@@ -142,6 +148,7 @@ async function save(): Promise<void> {
     })
     actionMessage.value = 'Resource saved.'
     await refresh()
+    fillForm(rawResource.value)
     setTimeout(() => { if (actionMessage.value === 'Resource saved.') actionMessage.value = null }, 2400)
   } catch (err) {
     actionError.value = true
@@ -189,6 +196,22 @@ const isDirty = computed(() => {
     || status.value !== r.status || license.value !== r.license || tagsRaw.value !== (r.tags ?? []).join(', ')
     || attribution.value !== (r.attribution ?? '') || JSON.stringify(metadata.value) !== JSON.stringify(r.metadata ?? {})
 })
+
+// Keep the card thumbnail current: render it after cover or file changes, and
+// backfill it for resources uploaded before thumbnails existed.
+const thumbnailBusy = ref(false)
+async function ensureThumbnail(): Promise<void> {
+  const r = rawResource.value
+  if (!import.meta.client || !r || !canEdit.value || r.hasThumbnail || !r.thumbnailSource || thumbnailBusy.value) return
+  thumbnailBusy.value = true
+  try {
+    if (await generateThumbnail(r.slug, r.thumbnailSource)) await refresh()
+  } finally {
+    thumbnailBusy.value = false
+  }
+}
+onMounted(() => { void ensureThumbnail() })
+watch(() => [rawResource.value?.hasThumbnail, rawResource.value?.thumbnailSource?.url], () => { void ensureThumbnail() })
 
 // Messages handed over from the upload page (for example a failed cover).
 if (typeof route.query.notice === 'string') {
