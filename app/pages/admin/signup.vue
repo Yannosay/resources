@@ -1,9 +1,6 @@
 <template>
   <div class="auth-page">
     <form class="auth-card" @submit.prevent="submit">
-      <p class="auth-card__eyebrow">
-        {{ isBootstrap ? 'First-run setup' : 'Create account' }}
-      </p>
       <h1 class="auth-card__title">
         {{ isBootstrap ? 'Create the first admin' : 'Redeem invite' }}
       </h1>
@@ -122,6 +119,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorMessage as describeError } from '~/utils/uploader'
 import { computed, onMounted, ref } from 'vue'
 import { usernameError as getUsernameError } from '~~/shared/user'
 
@@ -200,7 +198,7 @@ async function submit(): Promise<void> {
     await navigateTo('/admin', { replace: true })
   } catch (error: unknown) {
     const status = (error as { response?: { status?: number; data?: { statusMessage?: string } } })?.response?.status
-    const message = (error as { response?: { data?: { statusMessage?: string } } })?.response?.data?.statusMessage
+    const message = describeError(error, '')
     if (status === 409) errorMessage.value = message || 'That username is already taken.'
     else if (status === 401) errorMessage.value = message || 'Token is invalid or expired.'
     else if (status === 403) errorMessage.value = message || 'Bootstrap is no longer available.'
@@ -217,7 +215,6 @@ async function submit(): Promise<void> {
 
 .auth-page { @include auth.auth-page; }
 .auth-card { @include auth.auth-card; }
-.auth-card__eyebrow { @include auth.auth-eyebrow; }
 .auth-card__title { @include auth.auth-title; }
 .auth-card__lede { @include auth.auth-lede; }
 .auth-card__field { @include auth.auth-field; }

@@ -1,6 +1,7 @@
 import { isValidRole } from '#shared/user'
 import { requireAdminSession } from '../../../utils/auth/session'
 import { createInvite } from '../../../utils/auth/invites'
+import { recordAudit } from '../../../utils/audit'
 
 export default defineEventHandler(async (event) => {
   const session = await requireAdminSession(event)
@@ -18,6 +19,12 @@ export default defineEventHandler(async (event) => {
     uses,
     note,
     createdBy: session.username
+  })
+
+  recordAudit(event, 'invite.created', {
+    actor: session.username,
+    target: result.hash.slice(0, 12),
+    details: { role: result.record.role, uses: result.record.totalUses, expiresAt: result.record.expiresAt }
   })
 
   return {

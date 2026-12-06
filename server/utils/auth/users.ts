@@ -19,31 +19,45 @@ export interface UserRecord {
   lastLoginAt: string | null
   disabled: boolean
   createdViaInvite: string | null
+  /** Incremented to revoke every existing session (password change, admin action). */
+  sessionEpoch?: number
 }
 
 export async function getUser(event: H3Event, username: string): Promise<UserRecord | null> {
-  const kv = getKV(event)
-  return await kv.get<UserRecord>(`user:${username}`)
+  if (!/^[a-z0-9_-]{1,32}$/.test(username)) return null
+  const cache = (event.context.userCache ??= new Map<string, UserRecord | null>()) as Map<string, UserRecord | null>
+  if (cache.has(username)) return cache.get(username) ?? null
+  const record = await getKV(event).get<UserRecord>(`user:${username}`)
+  cache.set(username, record)
+  return record
+}
+
+/** Display names for a set of usernames, reading only the users needed. */
+export async function displayNamesFor(event: H3Event, usernames: Iterable<string>): Promise<Map<string, string>> {
+  const unique = [...new Set(usernames)].filter(Boolean)
+  const users = await Promise.all(unique.map(u => getUser(event, u)))
+  const map = new Map<string, string>()
+  unique.forEach((u, i) => map.set(u, users[i]?.displayName ?? u))
+  return map
 }
 
 export async function putUser(event: H3Event, record: UserRecord): Promise<void> {
   const kv = getKV(event)
   await kv.set(`user:${record.username}`, record)
+  ;(event.context.userCache as Map<string, UserRecord | null> | undefined)?.set(record.username, record)
 }
 
 export async function deleteUser(event: H3Event, username: string): Promise<void> {
   const kv = getKV(event)
   await kv.delete(`user:${username}`)
+  ;(event.context.userCache as Map<string, UserRecord | null> | undefined)?.set(username, null)
 }
 
 export async function listUsers(event: H3Event): Promise<UserRecord[]> {
   const kv = getKV(event)
   const keys = await kv.list('user:')
-  const users: UserRecord[] = []
-  for (const key of keys) {
-    const record = await kv.get<UserRecord>(key)
-    if (record) users.push(record)
-  }
+  const loaded = await Promise.all(keys.map(key => kv.get<UserRecord>(key)))
+  const users = loaded.filter((u): u is UserRecord => u !== null)
   users.sort((a, b) => (a.createdAt > b.createdAt ? -1 : 1))
   return users
 }

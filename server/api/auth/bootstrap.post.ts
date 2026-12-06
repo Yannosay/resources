@@ -3,6 +3,7 @@ import { isBootstrapAvailable, verifyBootstrapToken, markBootstrapConsumed } fro
 import { hashPassword } from '../../utils/auth/password'
 import { createSession } from '../../utils/auth/session'
 import { getUser, putUser, toSessionUser, type UserRecord } from '../../utils/auth/users'
+import { recordAudit } from '../../utils/audit'
 
 export default defineEventHandler(async (event) => {
   if (!await isBootstrapAvailable(event)) {
@@ -50,7 +51,8 @@ export default defineEventHandler(async (event) => {
 
   await putUser(event, user)
   await markBootstrapConsumed(event)
-  await createSession(event, username, 'admin')
+  await createSession(event, user)
+  recordAudit(event, 'auth.signup', { actor: username, details: { role: 'admin', via: 'bootstrap' } })
 
   return { ok: true, user: toSessionUser(user) }
 })

@@ -2,7 +2,6 @@
   <section class="about">
     <div class="about__container">
       <PageHeader
-        eyebrow="About"
         title="Yannosay Resources"
         lede="A free library of assets published by Yannosay Productions."
       />

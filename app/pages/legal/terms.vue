@@ -2,7 +2,6 @@
   <section class="legal">
     <div class="legal__container">
       <header class="legal__header">
-        <p class="legal__eyebrow">Legal</p>
         <h1 class="legal__title">Terms of Service</h1>
         <p class="legal__updated">Last updated: 27 September 2026</p>
       </header>
@@ -127,15 +126,6 @@ useHead({
   margin-bottom: 3rem;
   padding-bottom: 2rem;
   border-bottom: 1px solid var(--line);
-}
-
-.legal__eyebrow {
-  font-size: 0.6rem;
-  font-weight: 200;
-  letter-spacing: 0.3em;
-  text-transform: uppercase;
-  color: var(--muted);
-  margin-bottom: 1.1rem;
 }
 
 .legal__title {

@@ -1,111 +1,146 @@
 # Security
 
+## Reporting a vulnerability
+
+Do not open a public issue. Email security@yannosay.com with a description,
+reproduction steps and the potential impact. We acknowledge within 3
+business days.
+
 ## Threat model
 
-This project assumes:
-
 - The public network is hostile.
-- The R2 bucket is not publicly accessible and never will be.
-- Cloudflare is a trusted infrastructure provider operating under a data
-  processing agreement.
-- Admin credentials are shared with exactly one person and stored in a
-  password manager.
-- The admin password is strong (16+ characters, not reused).
+- Team members can upload files. Uploaded files are untrusted content:
+  a member's account can be compromised, and files come from third parties.
+- The R2 bucket is never publicly accessible. Every byte is served by the
+  Worker, which enforces the access policy below.
+- Cloudflare is a trusted infrastructure provider.
+
+## Access policy
+
+Implemented once, in `server/utils/resource-access.ts`; every endpoint that
+exposes a resource, its metadata or its bytes calls it.
+
+| Resource                  | Page and metadata | File bytes (`/f`, `/d`, `/c`)          |
+| ------------------------- | ----------------- | -------------------------------------- |
+| `general`, published      | everyone          | everyone                               |
+| `intern`, published       | team members      | everyone, at the direct URL            |
+| `closed`                  | owner, admins     | owner, admins                          |
+| draft or archived         | owner, admins     | owner, admins                          |
+
+`intern` files are deliberately fetchable without signing in, so company
+sites can embed them. Do not mark confidential files `intern`; use
+`closed`.
+
+Denied requests answer 404, so the existence of a resource is not leaked.
+Visibility values that are not recognised (including legacy `private`)
+are treated as `closed`. Legacy `public` maps to `general` and `unlisted`
+to `intern`.
 
 ## Authentication
 
-- Password is hashed with SHA-256 and compared using byte-by-byte constant
-  time XOR. No branch on secret data.
-- The hash is stored as a Cloudflare Pages secret (`NUXT_ADMIN_PASSWORD_HASH`).
-  If it is unset or shorter than 64 hex characters, every login returns 503.
-  Fail closed.
-- Successful login issues a 32-byte random session token, base64url encoded.
-- Sessions are stored in KV under `session:<token>` with an 8-hour TTL.
-- The token is set as an `HttpOnly`, `Secure`, `SameSite=Strict` cookie,
-  path `/`, max age 8 hours. No JavaScript on the page can read it.
-- Sign-out deletes the KV entry and clears the cookie.
-- The session cookie is never used for public pages.
+- Passwords: PBKDF2-SHA-256, 100,000 iterations, 16-byte random salt,
+  constant-time comparison. 12 to 512 characters.
+- A login for an unknown or disabled user still runs one PBKDF2
+  verification, so response timing does not reveal which usernames exist.
+- Login rate limits: 10 failures per IP and 5 per username per 15 minutes,
+  stored in KV. KV is eventually consistent, so the limits are approximate.
+- Sessions: 32 random bytes in an `HttpOnly`, `Secure`, `SameSite=Lax`
+  cookie named `__Host-yr_session` (plain `yr_session` in local
+  development). Only a SHA-256 hash of the token is stored in KV. Lifetime
+  8 hours, or 30 days with "remember me".
+- Every request re-reads the user record. A disabled or deleted user, or a
+  role change, takes effect on the next request.
+- Each user has a `sessionEpoch`. Changing the password increments it and
+  signs out every other device. Disabling a user increments it too, so
+  re-enabling does not revive old sessions. Sessions are also bound to the
+  account's creation time, so a deleted account's sessions never carry
+  over to a new account with the same username.
+- First admin: the `NUXT_BOOTSTRAP_TOKEN` secret (at least 24 characters)
+  allows creating one admin while no users exist. Remove the secret after
+  bootstrapping.
+- `POST /api/auth/bootstrap-reset` exists only in development builds and
+  answers 404 in production.
 
-## Rate limiting
+## Cross-site request protection
 
-- Login attempts are counted per client IP in KV under `rl:login:<ip>`.
-- Window is 15 minutes. Maximum 5 attempts. Sixth attempt returns 429.
-- Successful login resets the counter.
-- Client IP is read from `cf-connecting-ip`, falling back to the first hop
-  of `x-forwarded-for`. Both are set by Cloudflare, not the client.
+State-changing API requests (anything other than GET, HEAD, OPTIONS outside
+`/api/public/`) must carry an `Origin` header whose host matches `Host`.
+Combined with `SameSite=Lax` cookies this blocks cross-site form posts and
+fetches.
 
-## Origin verification
+## Serving uploaded files
 
-All state-changing admin endpoints (`POST`, `PATCH`, `DELETE`) verify that
-the `Origin` header matches the `Host` header. Requests without an
-`Origin` header are rejected with 403. This blocks cross-site form
-submissions that would otherwise be possible if `SameSite=Strict` were
-ever misconfigured.
+All file responses come from `server/utils/serve-file.ts`:
 
-## Input validation
+- `Content-Type` comes from our own extension table (`FILE_TYPES` in
+  `shared/resource.ts`), never from the uploader. Source code, HTML and XML
+  are served as `text/plain`.
+- `X-Content-Type-Options: nosniff`.
+- `Content-Security-Policy: default-src 'none'; ...; sandbox`, so a file
+  opened directly (for example an SVG containing `<script>`) cannot run
+  script on the site's origin. PDFs get `frame-ancestors 'self'` only,
+  because browser PDF viewers do not run inside a CSP sandbox.
+- `X-Frame-Options: SAMEORIGIN` (PDFs are previewed in a same-origin frame).
+- Publicly fetchable files send `Access-Control-Allow-Origin: *` and
+  `Cross-Origin-Resource-Policy: cross-origin`. Closed files send
+  `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: private`.
+- `intern` and `closed` files send `X-Robots-Tag: noindex`.
+- Range requests, `ETag` and `If-None-Match` are supported.
 
-Server-side, always. Every field is validated in `server/utils/validation.ts`
-and `server/utils/text.ts`:
+Covers are accepted only if their magic bytes identify PNG, JPEG, GIF or
+WebP. Avatars and banners are checked the same way.
 
-- `slug` — `^[a-z0-9-]{1,64}$`, no leading/trailing/double hyphens.
-- `title` — 1–200 chars, HTML tags stripped, whitespace collapsed.
-- `description` — 0–2000 chars, HTML tags stripped.
-- `attribution` — 0–1000 chars, HTML tags stripped.
-- `category` — one of a fixed set.
-- `visibility` — one of `public`, `unlisted`, `private`.
-- `license` — one of a fixed set.
-- `tags` — max 20, each max 40 chars, deduplicated, HTML stripped.
-- `file` — max 25 MB. MIME type is normalised; known dangerous types
-  (`text/html`, `application/x-msdownload`, shell scripts, etc.) are
-  coerced to `application/octet-stream`.
+## Uploads
 
-## File serving
+- Files are uploaded straight to R2 through `/api/admin/uploads`, streamed
+  without buffering. Files above 90 MB use R2 multipart upload in 32 MB
+  parts. Limits: 5 GB per file, 10 GB and 2,000 files per resource.
+- Each upload is a session stored in KV for 24 hours. It belongs to the user
+  who started it, and other users get 404.
+- Declared paths are sanitised, checked against the category's accepted
+  types, and every request body must match its declared length exactly.
+- Objects are written under `resources/<slug>/files/<upload id>-...`. The
+  random upload id means an unfinished or concurrent upload cannot overwrite
+  live files. Committing checks that every object exists with the declared
+  size before the resource or its new file set goes live.
 
-- R2 is never public. Every read streams through the Worker.
-- Every response sets `Content-Disposition: attachment` by default. The
-  `inline=1` query parameter downgrades this to `inline` and is only
-  honoured for images — the `Content-Type` still comes from the stored
-  object, and `X-Content-Type-Options: nosniff` prevents MIME sniffing.
-- `Content-Security-Policy` disallows inline scripts from unknown sources
-  and `object-src 'none'`.
-- Files that could be served as HTML are coerced to
-  `application/octet-stream` at upload time.
+## Audit log
 
-## Headers
+Sign-ins, password changes, account creation, resource create/edit/delete,
+file and cover replacement, member role/disable/delete and invite
+create/revoke are recorded with actor, target, client IP and a summary of
+the change. Entries are stored in R2 under `audit/` (one object each,
+newest first) and are readable by admins at `/admin/audit`. Recording an
+entry never blocks or fails the action itself.
 
-`public/_headers` sets on every request:
+## Page headers
 
-- `X-Content-Type-Options: nosniff`
-- `X-Frame-Options: DENY`
-- `Referrer-Policy: strict-origin-when-cross-origin`
-- `Permissions-Policy` denying camera, microphone, geolocation, payment, USB
-- `Content-Security-Policy` with `default-src 'self'` and `frame-ancestors 'none'`
+`server/middleware/00.security-headers.ts` sets on every Worker response
+(Cloudflare Pages applies `public/_headers` only to static assets, which
+carry the same policy):
 
-## What this project does not do
+- `Content-Security-Policy` with `default-src 'self'`, `frame-ancestors 'none'`,
+  `object-src 'none'`, `frame-src 'self'`. `script-src` allows
+  `'unsafe-inline'` because Nuxt inlines its hydration payload.
+- `Strict-Transport-Security`, `X-Frame-Options: DENY`,
+  `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
+  `Cross-Origin-Opener-Policy: same-origin`, `nosniff`.
 
-- No analytics, no third-party scripts, no advertising.
-- No public upload path. Only the authenticated admin can create resources.
-- No client-side markdown rendering. All rendering is server-side.
+## In-browser rendering of file contents
 
-## Generating the admin password hash
+- Source code is highlighted with highlight.js, which escapes the text.
+- Markdown is rendered with markdown-it with raw HTML disabled; its
+  default link validation rejects `javascript:`, `vbscript:` and `file:`
+  URLs. Links open with `rel="noopener noreferrer nofollow"`.
+- Fonts are loaded through the `FontFace` API from the same origin.
 
-Run locally:
+## Known limitations
 
-    $pw = Read-Host -Prompt 'New admin password' -AsSecureString
-    $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($pw)
-    $plain = [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
-    [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($plain)
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    $hash = $sha.ComputeHash($bytes)
-    $hex = -join ($hash | ForEach-Object { $_.ToString('x2') })
-    Write-Host $hex
-    Remove-Variable plain, bytes, hash
-
-Copy the printed hex string into the Cloudflare Pages secret.
-
-## Reporting a vulnerability
-
-Do not open a public issue. Email security@yannosay.com. Include a
-description, reproduction steps, and the potential impact. We will
-acknowledge within 3 business days.
+- KV has no transactions. Invite redemption and the login rate limit can
+  be raced by concurrent requests. Single-use invites may, in a narrow race,
+  be redeemed twice.
+- Abandoned uploads (a browser closed mid-upload) leave their objects in
+  R2 under an unguessable key that no resource references. They are not
+  served and do not affect anything, but they use storage until removed.
+- The download counter is batched per Worker isolate and flushed at most
+  once a minute per resource, so it can undercount.
