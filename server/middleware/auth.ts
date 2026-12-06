@@ -6,10 +6,12 @@ const SESSION_FREE_PATHS = new Set([
   '/api/auth/session',
   '/api/auth/signup',
   '/api/auth/bootstrap',
-  '/api/auth/bootstrap-status'
+  '/api/auth/bootstrap-status',
+  '/api/health'
 ])
 
 const ADMIN_ONLY_PREFIXES = [
+  '/api/admin/audit',
   '/api/admin/invites',
   '/api/admin/users'
 ]

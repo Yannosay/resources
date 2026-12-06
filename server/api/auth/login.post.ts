@@ -3,6 +3,7 @@ import { verifyPassword, verifyAgainstDummy } from '../../utils/auth/password'
 import { createSession } from '../../utils/auth/session'
 import { getUser, putUser, toSessionUser } from '../../utils/auth/users'
 import { getKV } from '../../utils/storage'
+import { recordAudit } from '../../utils/audit'
 
 const WINDOW_SECONDS = 15 * 60
 const MAX_IP_ATTEMPTS = 10
@@ -86,6 +87,7 @@ export default defineEventHandler(async (event) => {
   await clearLimit(event, userKey)
 
   await createSession(event, user, { rememberMe })
+  recordAudit(event, 'auth.login', { actor: user.username, details: { rememberMe } })
   const now = new Date().toISOString()
   await putUser(event, { ...user, lastLoginAt: now, updatedAt: now })
 

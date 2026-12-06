@@ -23,6 +23,7 @@ import {
   type UploadKind
 } from '../../../utils/resource-files'
 import { CATEGORY_DEFS, fileTypeFor } from '~~/shared/resource'
+import { recordAudit } from '../../../utils/audit'
 
 const MAX_FILE_BYTES = 26214400
 const MAX_TOTAL_BYTES = 104857600
@@ -233,5 +234,6 @@ export default defineEventHandler(async (event) => {
     throw err
   }
 
+  recordAudit(event, 'resource.created', { actor: session.username, target: slug, details: { files: pending.length, via: 'form' } })
   return { ok: true, slug }
 })

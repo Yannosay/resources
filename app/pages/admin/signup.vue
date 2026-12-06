@@ -122,6 +122,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorMessage as describeError } from '~/utils/uploader'
 import { computed, onMounted, ref } from 'vue'
 import { usernameError as getUsernameError } from '~~/shared/user'
 
@@ -200,7 +201,7 @@ async function submit(): Promise<void> {
     await navigateTo('/admin', { replace: true })
   } catch (error: unknown) {
     const status = (error as { response?: { status?: number; data?: { statusMessage?: string } } })?.response?.status
-    const message = (error as { response?: { data?: { statusMessage?: string } } })?.response?.data?.statusMessage
+    const message = describeError(error, '')
     if (status === 409) errorMessage.value = message || 'That username is already taken.'
     else if (status === 401) errorMessage.value = message || 'Token is invalid or expired.'
     else if (status === 403) errorMessage.value = message || 'Bootstrap is no longer available.'

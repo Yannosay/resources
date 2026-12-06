@@ -63,6 +63,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { isSameSitePath } from '~/utils/format'
 
 definePageMeta({ layout: false })
 useHead({ title: 'Sign in', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
@@ -89,7 +90,7 @@ async function submit(): Promise<void> {
       },
       headers: { 'Content-Type': 'application/json' }
     })
-    const next = typeof route.query.next === 'string' && route.query.next.startsWith('/')
+    const next = typeof route.query.next === 'string' && isSameSitePath(route.query.next)
       ? route.query.next
       : '/admin'
     await navigateTo(next, { replace: true })

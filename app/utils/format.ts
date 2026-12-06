@@ -39,3 +39,8 @@ export const STATUS_LABELS = {
   published: 'Published',
   archived: 'Archived'
 } as const
+
+/** True for an in-site path such as "/admin"; false for "//host" or "/\host", which browsers treat as other sites. */
+export function isSameSitePath(value: string): boolean {
+  return value.startsWith('/') && value[1] !== '/' && value[1] !== String.fromCharCode(92)
+}

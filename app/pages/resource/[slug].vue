@@ -225,7 +225,8 @@ useHead({ link: [{ rel: 'canonical', href: `${siteUrl}/resource/${slug.value}` }
   flex-shrink: 0;
   width: 2.75rem;
   height: 2.75rem;
-  padding: 0.6rem;
+  display: grid;
+  place-items: center;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);

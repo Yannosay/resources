@@ -14,11 +14,28 @@ export interface StoredObject {
   range?: { offset: number; length: number }
 }
 
+export interface UploadedPart {
+  partNumber: number
+  etag: string
+}
+
+export interface ListResult {
+  keys: string[]
+  cursor?: string
+}
+
 export interface StorageBackend {
   put(key: string, body: ArrayBuffer | Uint8Array, contentType: string): Promise<void>
+  /** Stream a body of known length straight into storage without buffering it. */
+  putStream(key: string, body: ReadableStream<Uint8Array>, length: number, contentType: string): Promise<void>
   get(key: string, options?: { range?: ByteRange }): Promise<StoredObject | null>
   head(key: string): Promise<{ size: number; contentType: string; etag: string } | null>
   delete(key: string): Promise<void>
+  list(prefix: string, options?: { limit?: number; cursor?: string }): Promise<ListResult>
+  createMultipart(key: string, contentType: string): Promise<string>
+  uploadPart(key: string, uploadId: string, partNumber: number, body: ReadableStream<Uint8Array>, length: number): Promise<UploadedPart>
+  completeMultipart(key: string, uploadId: string, parts: UploadedPart[]): Promise<void>
+  abortMultipart(key: string, uploadId: string): Promise<void>
 }
 
 interface CloudflareR2Object {
@@ -32,11 +49,35 @@ interface CloudflareR2ObjectBody extends CloudflareR2Object {
   body: ReadableStream<Uint8Array>
 }
 
+interface CloudflareR2MultipartUpload {
+  uploadId: string
+  uploadPart(partNumber: number, value: ReadableStream<Uint8Array> | ArrayBuffer | Uint8Array): Promise<{ partNumber: number; etag: string }>
+  complete(parts: Array<{ partNumber: number; etag: string }>): Promise<unknown>
+  abort(): Promise<void>
+}
+
 interface CloudflareR2Bucket {
-  put(key: string, value: ArrayBuffer | Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>
+  put(key: string, value: ArrayBuffer | Uint8Array | ReadableStream<Uint8Array>, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown>
   get(key: string, options?: { range?: ByteRange }): Promise<CloudflareR2ObjectBody | null>
   head(key: string): Promise<CloudflareR2Object | null>
   delete(key: string): Promise<void>
+  list(options: { prefix: string; limit?: number; cursor?: string }): Promise<{ objects: Array<{ key: string }>; truncated: boolean; cursor?: string }>
+  createMultipartUpload(key: string, options?: { httpMetadata?: { contentType?: string } }): Promise<CloudflareR2MultipartUpload>
+  resumeMultipartUpload(key: string, uploadId: string): CloudflareR2MultipartUpload
+}
+
+/*
+ * R2 needs to know a streamed body's length up front. A request body
+ * already has a Content-Length, but wrapping it in FixedLengthStream makes
+ * the length explicit and makes the runtime reject a body that is longer or
+ * shorter than declared.
+ */
+function withKnownLength(body: ReadableStream<Uint8Array>, length: number): ReadableStream<Uint8Array> {
+  const Fixed = (globalThis as unknown as { FixedLengthStream?: new (n: number) => TransformStream<Uint8Array, Uint8Array> }).FixedLengthStream
+  if (!Fixed) return body
+  const fixed = new Fixed(length)
+  void body.pipeTo(fixed.writable).catch(() => undefined)
+  return fixed.readable
 }
 
 interface CloudflareEnv {
@@ -125,6 +166,54 @@ function createLocalBackend(): StorageBackend {
       const filePath = join(LOCAL_DATA_DIR, key)
       await fs.unlink(filePath).catch(() => undefined)
       await fs.unlink(`${filePath}.meta.json`).catch(() => undefined)
+    },
+    async putStream(key, body, length, contentType) {
+      const bytes = await readAllBytes(body)
+      if (bytes.byteLength !== length) throw new Error(`Body length ${bytes.byteLength} does not match ${length}`)
+      await this.put(key, bytes, contentType)
+    },
+    async list(prefix, options) {
+      const all: string[] = []
+      async function walk(dir: string, rel: string): Promise<void> {
+        let entries: import('node:fs').Dirent[] = []
+        try { entries = await fs.readdir(dir, { withFileTypes: true }) } catch { return }
+        for (const e of entries) {
+          const childRel = rel ? `${rel}/${e.name}` : e.name
+          if (e.isDirectory()) await walk(join(dir, e.name), childRel)
+          else if (!e.name.endsWith('.meta.json') && !childRel.includes('.parts/')) all.push(childRel)
+        }
+      }
+      await walk(LOCAL_DATA_DIR, '')
+      const matching = all.filter(k => k.startsWith(prefix)).sort()
+      const start = options?.cursor ? Number(options.cursor) : 0
+      const limit = options?.limit ?? 1000
+      const keys = matching.slice(start, start + limit)
+      return { keys, cursor: start + limit < matching.length ? String(start + limit) : undefined }
+    },
+    async createMultipart(key, contentType) {
+      const uploadId = crypto.randomUUID()
+      const dir = join(LOCAL_DATA_DIR, `${key}.parts`, uploadId)
+      await fs.mkdir(dir, { recursive: true })
+      await fs.writeFile(join(dir, 'content-type'), contentType)
+      return uploadId
+    },
+    async uploadPart(key, uploadId, partNumber, body, length) {
+      const bytes = await readAllBytes(body)
+      if (bytes.byteLength !== length) throw new Error('Part length mismatch')
+      const dir = join(LOCAL_DATA_DIR, `${key}.parts`, uploadId)
+      await fs.writeFile(join(dir, String(partNumber)), bytes)
+      return { partNumber, etag: `local-${partNumber}-${bytes.byteLength}` }
+    },
+    async completeMultipart(key, uploadId, parts) {
+      const dir = join(LOCAL_DATA_DIR, `${key}.parts`, uploadId)
+      const contentType = await fs.readFile(join(dir, 'content-type'), 'utf-8')
+      const chunks = await Promise.all([...parts].sort((a, b) => a.partNumber - b.partNumber)
+        .map(p => fs.readFile(join(dir, String(p.partNumber)))))
+      await this.put(key, new Uint8Array(Buffer.concat(chunks)), contentType)
+      await fs.rm(join(LOCAL_DATA_DIR, `${key}.parts`), { recursive: true, force: true })
+    },
+    async abortMultipart(key) {
+      await fs.rm(join(LOCAL_DATA_DIR, `${key}.parts`), { recursive: true, force: true })
     }
   }
 }
@@ -156,6 +245,27 @@ function createCloudflareBackend(bucket: CloudflareR2Bucket): StorageBackend {
     },
     async delete(key) {
       await bucket.delete(key)
+    },
+    async putStream(key, body, length, contentType) {
+      await bucket.put(key, withKnownLength(body, length), { httpMetadata: { contentType } })
+    },
+    async list(prefix, options) {
+      const page = await bucket.list({ prefix, limit: options?.limit ?? 1000, cursor: options?.cursor })
+      return { keys: page.objects.map(o => o.key), cursor: page.truncated ? page.cursor : undefined }
+    },
+    async createMultipart(key, contentType) {
+      const upload = await bucket.createMultipartUpload(key, { httpMetadata: { contentType } })
+      return upload.uploadId
+    },
+    async uploadPart(key, uploadId, partNumber, body, length) {
+      const part = await bucket.resumeMultipartUpload(key, uploadId).uploadPart(partNumber, withKnownLength(body, length))
+      return { partNumber: part.partNumber, etag: part.etag }
+    },
+    async completeMultipart(key, uploadId, parts) {
+      await bucket.resumeMultipartUpload(key, uploadId).complete(parts)
+    },
+    async abortMultipart(key, uploadId) {
+      await bucket.resumeMultipartUpload(key, uploadId).abort().catch(() => undefined)
     }
   }
 }

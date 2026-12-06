@@ -4,7 +4,7 @@ import { getKV } from '../storage'
 
 const INVITE_PREFIX = 'yri_'
 const MIN_TTL_SECONDS = 60
-const MAX_TTL_SECONDS = 3600
+const MAX_TTL_SECONDS = 7 * 24 * 3600
 const DEFAULT_TTL_SECONDS = 900
 const MAX_USES = 5
 

@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { CATEGORY_DEFS, RESOURCE_LICENSES } from '~~/shared/resource'
-import type { ResourceCategory, ResourceVisibility, ResourceStatus, ResourceFieldDef } from '~~/shared/resource'
+import { CATEGORY_DEFS, RESOURCE_LICENSES, UPLOAD_LIMITS, isAcceptedFile } from '~~/shared/resource'
+import type { ResourceCategory, ResourceVisibility, ResourceStatus } from '~~/shared/resource'
 import ResourceFields from '~/components/resource/ResourceFields.vue'
 import CategoryIcon from '~/components/ui/CategoryIcon.vue'
+import { formatBytes } from '~/utils/format'
+import { errorMessage as describeError, itemsFromDrop, pathOf, uploadFiles, type UploadItem } from '~/utils/uploader'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 
-useHead({ title: 'Upload resource :: Admin', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
+useHead({ title: 'Upload resource', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
 type Step = 'category' | 'details'
 
@@ -19,20 +21,25 @@ const category = ref<ResourceCategory | null>(null)
 
 const title = ref('')
 const slug = ref('')
+const slugEdited = ref(false)
 const description = ref('')
 const visibility = ref<ResourceVisibility>('general')
-const status = ref<ResourceStatus>('draft')
+const status = ref<ResourceStatus>('published')
 const license = ref('All Rights Reserved')
 const tagsRaw = ref('')
 const attribution = ref('')
 const metadata = ref<Record<string, string | number>>({})
 
-const files = ref<File[]>([])
+const files = ref<UploadItem[]>([])
 const coverFile = ref<File | null>(null)
+const rejected = ref<string[]>([])
 
 const saving = ref(false)
+const phase = ref<'idle' | 'uploading' | 'finishing'>('idle')
+const progress = ref({ loaded: 0, total: 0 })
 const errorMessage = ref<string | null>(null)
 const successMessage = ref<string | null>(null)
+let controller: AbortController | null = null
 
 const categoryDef = computed(() => category.value ? CATEGORY_DEFS[category.value] : null)
 const uploadCfg = computed(() => categoryDef.value?.upload ?? null)
@@ -49,22 +56,20 @@ const allCategories = computed(() =>
 const licenseOptions = RESOURCE_LICENSES.map(l => ({ value: l, label: l }))
 
 const visibilityOptions: Array<{ value: ResourceVisibility; label: string; hint: string }> = [
-  { value: 'general', label: 'General', hint: 'Public. Anyone can view and download.' },
-  { value: 'intern', label: 'Intern', hint: 'Public URL, not listed, no download button. Use copy source link.' },
-  { value: 'closed', label: 'Closed', hint: 'Owner and admins only. Members can download.' }
+  { value: 'general', label: 'Public', hint: 'Listed publicly. Anyone can view and download.' },
+  { value: 'intern', label: 'Internal', hint: 'Page visible to team members only. The file is public at its direct URL so company sites can embed it.' },
+  { value: 'closed', label: 'Closed', hint: 'Only you and admins can see the page and the files.' }
 ]
 
 const statusOptions: Array<{ value: ResourceStatus; label: string; hint: string }> = [
-  { value: 'draft', label: 'Draft', hint: 'Not yet visible to members.' },
-  { value: 'published', label: 'Published', hint: 'Visible per visibility rules.' },
-  { value: 'archived', label: 'Archived', hint: 'Hidden from every list.' }
+  { value: 'published', label: 'Published', hint: 'Live according to its visibility.' },
+  { value: 'draft', label: 'Draft', hint: 'Only you and admins can see it.' },
+  { value: 'archived', label: 'Archived', hint: 'Hidden from lists; only you and admins can open it.' }
 ]
 
 function pickCategory(key: ResourceCategory): void {
   category.value = key
   metadata.value = {}
-  const accepted = CATEGORY_DEFS[key].upload.accept.join(',')
-  if (accepted) { /* accept is applied via input attr */ }
   step.value = 'details'
 }
 
@@ -74,11 +79,13 @@ function backToCategory(): void {
   files.value = []
   coverFile.value = null
   metadata.value = {}
+  rejected.value = []
 }
 
 const fileInput = ref<HTMLInputElement | null>(null)
 const folderInput = ref<HTMLInputElement | null>(null)
 const coverInput = ref<HTMLInputElement | null>(null)
+const dragging = ref(false)
 
 const acceptAttr = computed(() => {
   if (!uploadCfg.value) return ''
@@ -89,49 +96,46 @@ const allowFolder = computed(() => uploadCfg.value?.kind === 'folder' || uploadC
 const allowMultiple = computed(() => uploadCfg.value?.kind === 'multi-file' || allowFolder.value)
 const allowSingle = computed(() => uploadCfg.value?.kind === 'single-file' || uploadCfg.value?.kind === 'multi-file' || uploadCfg.value?.kind === 'folder-or-file')
 
+function addItems(items: UploadItem[]): void {
+  if (!category.value || !uploadCfg.value) return
+  const cat = category.value
+  const accepted = items.filter(i => isAcceptedFile(cat, i.path) && i.file.size > 0)
+  rejected.value = items.filter(i => !accepted.includes(i)).map(i => i.path).slice(0, 5)
+  const max = Math.min(uploadCfg.value.maxFiles, UPLOAD_LIMITS.MAX_FILES)
+  const merged = uploadCfg.value.kind === 'single-file' ? accepted : [...files.value, ...accepted]
+  // Drop duplicates by path, keeping the newest pick.
+  const byPath = new Map<string, UploadItem>()
+  for (const item of merged) byPath.set(item.path, item)
+  files.value = [...byPath.values()].slice(0, max)
+
+  const first = files.value[0]
+  if (first && !title.value) {
+    const root = first.path.includes('/') ? first.path.split('/')[0]! : stripExtension(first.file.name)
+    title.value = root.replace(/[-_]+/g, ' ')
+  }
+}
+
 function onPickFiles(e: Event): void {
   const target = e.target as HTMLInputElement
-  const list = Array.from(target.files ?? [])
-  if (list.length === 0) return
-
-  if (uploadCfg.value?.kind === 'single-file' || uploadCfg.value?.kind === 'folder') {
-    files.value = list.slice(0, uploadCfg.value.maxFiles)
-  } else {
-    const merged = [...files.value, ...list]
-    files.value = merged.slice(0, uploadCfg.value?.maxFiles ?? 500)
-  }
-
-  const firstPicked = files.value[0]
-  if (firstPicked && !title.value) {
-    title.value = stripExtension(firstPicked.name)
-  }
-  if (!slug.value && title.value) {
-    slug.value = toSlug(title.value)
-  }
+  addItems(Array.from(target.files ?? []).map(file => ({ file, path: pathOf(file) })))
   target.value = ''
 }
 
 function onPickFolder(e: Event): void {
   const target = e.target as HTMLInputElement
-  const list = Array.from(target.files ?? [])
-  if (list.length === 0) return
-  const limit = uploadCfg.value?.maxFiles ?? 500
-  files.value = list.slice(0, limit)
-  const firstPicked = files.value[0]
-  if (firstPicked && !title.value) {
-    const parts = (firstPicked.webkitRelativePath || firstPicked.name).split('/')
-    title.value = parts[0] || stripExtension(firstPicked.name)
-  }
-  if (!slug.value && title.value) slug.value = toSlug(title.value)
+  addItems(Array.from(target.files ?? []).map(file => ({ file, path: pathOf(file) })))
   target.value = ''
+}
+
+async function onDrop(e: DragEvent): Promise<void> {
+  dragging.value = false
+  addItems(await itemsFromDrop(e))
 }
 
 function onPickCover(e: Event): void {
   const target = e.target as HTMLInputElement
-  const list = Array.from(target.files ?? [])
-  if (list.length === 0) return
-  const firstPicked = list[0]
-  if (firstPicked) coverFile.value = firstPicked
+  const picked = target.files?.[0]
+  if (picked) coverFile.value = picked
   target.value = ''
 }
 
@@ -150,21 +154,26 @@ function stripExtension(name: string): string {
 
 function toSlug(input: string): string {
   return input.toLowerCase().trim()
+    .normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64)
+    .replace(/-+$/g, '')
 }
 
-function humanSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`
+// The slug follows the title until the user edits it by hand.
+watch(title, (t) => { if (!slugEdited.value) slug.value = toSlug(t) })
+function onSlugInput(): void {
+  slugEdited.value = true
+  slug.value = toSlug(slug.value)
 }
 
+const humanSize = formatBytes
 function totalSize(): number {
-  return files.value.reduce((acc, f) => acc + f.size, 0)
+  return files.value.reduce((acc, f) => acc + f.file.size, 0)
 }
+
+const percent = computed(() => (progress.value.total > 0 ? Math.round((progress.value.loaded / progress.value.total) * 100) : 0))
 
 const canSubmit = computed(() =>
   step.value === 'details' &&
@@ -175,57 +184,66 @@ const canSubmit = computed(() =>
 )
 
 async function submit(): Promise<void> {
-  if (!canSubmit.value || !category.value) return
+  if (!canSubmit.value || !category.value || saving.value) return
   saving.value = true
   errorMessage.value = null
   successMessage.value = null
+  controller = new AbortController()
+  phase.value = 'uploading'
+  progress.value = { loaded: 0, total: totalSize() }
 
   try {
-    const form = new FormData()
-    if (files.value.length === 0) {
-      errorMessage.value = 'No files selected.'
-      saving.value = false
-      return
-    }
-
-    for (const file of files.value) {
-      const relative = file.webkitRelativePath && file.webkitRelativePath.length > 0
-        ? file.webkitRelativePath
-        : file.name
-      form.append('files', file, relative)
-    }
-
-    if (coverFile.value) {
-      form.append('cover', coverFile.value, coverFile.value.name)
-    }
-
-    form.append('slug', slug.value.trim())
-    form.append('title', title.value.trim())
-    form.append('description', description.value.trim())
-    form.append('category', category.value)
-    form.append('visibility', visibility.value)
-    form.append('status', status.value)
-    form.append('license', license.value)
-    form.append('tags', tagsRaw.value.trim())
-    form.append('attribution', attribution.value.trim())
-    form.append('metadata', JSON.stringify(metadata.value))
-
-    const response = await $fetch<{ ok: boolean; slug?: string; id?: string }>('/api/admin/resources', {
-      method: 'POST',
-      body: form
+    const uploadId = await uploadFiles({
+      purpose: 'create',
+      slug: slug.value.trim(),
+      category: category.value,
+      items: files.value,
+      signal: controller.signal,
+      onProgress: (p) => { progress.value = p }
     })
-
+    phase.value = 'finishing'
+    const result = await $fetch<{ ok: boolean; slug: string }>(`/api/admin/uploads/${uploadId}/commit`, {
+      method: 'POST',
+      body: {
+        title: title.value.trim(),
+        description: description.value.trim(),
+        visibility: visibility.value,
+        status: status.value,
+        license: license.value,
+        tags: tagsRaw.value.split(',').map(t => t.trim()).filter(Boolean),
+        attribution: attribution.value.trim(),
+        metadata: metadata.value
+      }
+    })
+    if (coverFile.value) {
+      try {
+        await $fetch(`/api/admin/resources/${result.slug}/cover`, {
+          method: 'PUT',
+          body: coverFile.value,
+          headers: { 'content-type': coverFile.value.type || 'application/octet-stream' }
+        })
+      } catch (err) {
+        // The resource exists; report the cover problem on the edit page.
+        await router.push({ path: `/admin/resource/${result.slug}`, query: { notice: `Uploaded, but the cover failed: ${describeError(err)}` } })
+        return
+      }
+    }
     successMessage.value = 'Resource uploaded.'
-    const target = response.slug ?? response.id ?? slug.value.trim()
-    setTimeout(() => { void router.push(`/admin/resource/${target}`) }, 500)
+    await router.push(`/admin/resource/${result.slug}`)
   } catch (err) {
-    errorMessage.value = String(err)
+    errorMessage.value = describeError(err, 'The upload failed. Check your connection and try again.')
   } finally {
     saving.value = false
+    phase.value = 'idle'
+    controller = null
   }
 }
 
-watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { deep: true })
+function cancelUpload(): void {
+  controller?.abort()
+}
+
+onBeforeUnmount(() => controller?.abort())
 </script>
 
 <template>
@@ -270,13 +288,19 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
       </div>
 
       <div class="form__grid">
-        <div class="form__column form__column--files">
+        <div
+          class="form__column form__column--files"
+          :class="{ 'form__column--dragging': dragging }"
+          @dragover.prevent="dragging = true"
+          @dragleave.self="dragging = false"
+          @drop.prevent="onDrop"
+        >
           <h2 class="form__section-title">Files</h2>
 
           <div
             v-if="files.length === 0"
             class="dropzone"
-            @click="allowFolder ? folderInput?.click() : fileInput?.click()"
+            @click="allowSingle ? fileInput?.click() : folderInput?.click()"
           >
             <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 3v12" />
@@ -284,10 +308,10 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
               <path d="M4 21h16" />
             </svg>
             <p class="dropzone__title">
-              <template v-if="uploadCfg?.kind === 'single-file'">Choose a file</template>
-              <template v-else-if="uploadCfg?.kind === 'multi-file'">Choose one or more files</template>
-              <template v-else-if="uploadCfg?.kind === 'folder'">Choose a folder</template>
-              <template v-else>Choose files or a folder</template>
+              <template v-if="uploadCfg?.kind === 'single-file'">Drop a file here or choose one</template>
+              <template v-else-if="uploadCfg?.kind === 'multi-file'">Drop files here or choose them</template>
+              <template v-else-if="uploadCfg?.kind === 'folder'">Drop a folder here or choose one</template>
+              <template v-else>Drop files or a folder here</template>
             </p>
             <p class="dropzone__hint">{{ uploadCfg?.hint }}</p>
             <div class="dropzone__actions">
@@ -302,9 +326,9 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
               <span class="filelist__size">{{ humanSize(totalSize()) }}</span>
             </div>
             <ul class="filelist__list">
-              <li v-for="(f, i) in files" :key="f.name + i" class="filelist__item">
-                <span class="filelist__name truncate">{{ f.webkitRelativePath || f.name }}</span>
-                <span class="filelist__meta">{{ humanSize(f.size) }}</span>
+              <li v-for="(f, i) in files" :key="f.path" class="filelist__item">
+                <span class="filelist__name truncate" :title="f.path">{{ f.path }}</span>
+                <span class="filelist__meta">{{ humanSize(f.file.size) }}</span>
                 <button type="button" class="filelist__remove" @click="removeFile(i)" title="Remove">
                   <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
                     <path d="M18 6 6 18M6 6l12 12" />
@@ -354,7 +378,8 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
 
           <div class="field">
             <label for="f-slug">Slug</label>
-            <input id="f-slug" v-model="slug" type="text" placeholder="orchestral-jump" @input="slug = toSlug(slug)">
+            <input id="f-slug" v-model="slug" type="text" placeholder="orchestral-jump" @input="onSlugInput">
+            <p class="field__hint">Used in the page and file URLs: /resource/{{ slug || 'your-slug' }}</p>
             <p class="field__hint">Used in the URL. Auto-generated from the title.</p>
           </div>
 
@@ -425,14 +450,26 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
         </div>
       </div>
 
-      <div v-if="errorMessage" class="alert alert--error">{{ errorMessage }}</div>
-      <div v-if="successMessage" class="alert alert--success">{{ successMessage }}</div>
+      <div v-if="rejected.length" class="alert alert--error" role="status">
+        Skipped files that {{ categoryDef?.label }} does not accept: {{ rejected.join(', ') }}
+      </div>
+      <div v-if="errorMessage" class="alert alert--error" role="alert">{{ errorMessage }}</div>
+      <div v-if="successMessage" class="alert alert--success" role="status">{{ successMessage }}</div>
+
+      <div v-if="saving" class="progress" role="progressbar" :aria-valuenow="percent" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress__bar"><div class="progress__fill" :style="{ width: `${percent}%` }" /></div>
+        <div class="progress__text">
+          <span>{{ phase === 'finishing' ? 'Finishing…' : `Uploading ${percent}%` }}</span>
+          <span>{{ humanSize(progress.loaded) }} / {{ humanSize(progress.total) }}</span>
+        </div>
+      </div>
 
       <div class="form__footer">
-        <button type="button" class="btn btn--ghost" @click="backToCategory" :disabled="saving">Back</button>
+        <button v-if="!saving" type="button" class="btn btn--ghost" @click="backToCategory">Back</button>
+        <button v-else type="button" class="btn btn--ghost" :disabled="phase === 'finishing'" @click="cancelUpload">Cancel upload</button>
         <button type="button" class="btn btn--primary" :disabled="!canSubmit || saving" @click="submit">
-          <template v-if="saving">Uploading</template>
-          <template v-else>Publish resource</template>
+          <template v-if="saving">Uploading…</template>
+          <template v-else>{{ status === 'published' ? 'Upload and publish' : 'Upload' }}</template>
         </button>
       </div>
     </section>
@@ -440,6 +477,38 @@ watch(metadata, () => { /* noop: watch kept so component stays reactive */ }, { 
 </template>
 
 <style scoped lang="scss">
+.progress {
+  margin-top: 1rem;
+}
+
+.form__column--dragging {
+  outline: 2px dashed var(--fg-muted);
+  outline-offset: 8px;
+  border-radius: var(--radius);
+}
+
+.progress__bar {
+  height: 6px;
+  background: var(--bg-hover);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.progress__fill {
+  height: 100%;
+  background: var(--fg);
+  transition: width 0.2s linear;
+}
+
+.progress__text {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--fg-muted);
+}
+
 .upload {
   max-width: 1200px;
   margin: 0 auto;

@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { CATEGORY_DEFS, RESOURCE_LICENSES } from '~~/shared/resource'
 import type { ResourceCategory, ResourceVisibility, ResourceStatus } from '~~/shared/resource'
 import ResourceFields from '~/components/resource/ResourceFields.vue'
 import CategoryIcon from '~/components/ui/CategoryIcon.vue'
+import ResourceMediaPanel from '~/components/admin/ResourceMediaPanel.vue'
+import { errorMessage as describeError } from '~/utils/uploader'
+import { STATUS_LABELS, VISIBILITY_LABELS } from '~/utils/format'
+import type { PublicResourceFile } from '~~/shared/resource'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
 
-useHead({ title: 'Edit resource :: Admin', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
+useHead({ title: 'Edit resource', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
 interface AdminResource {
   slug: string
@@ -29,7 +33,9 @@ interface AdminResource {
   ownerDisplayName: string
   uploadedAt: string
   updatedAt: string
-  publishedAt: string
+  publishedAt: string | null
+  files: PublicResourceFile[]
+  coverUrl: string | null
 }
 
 const route = useRoute()
@@ -41,7 +47,7 @@ const { data: session } = await useFetch<{ authenticated: boolean; user?: { user
   { key: 'edit-session', default: () => ({ authenticated: false }) }
 )
 
-const { data: rawResource, pending, error } = await useFetch<AdminResource>(
+const { data: rawResource, pending, error, refresh } = await useFetch<AdminResource>(
   () => `/api/admin/resources/${slug.value}`,
   { key: () => `admin-resource-${slug.value}` }
 )
@@ -91,9 +97,9 @@ const actionError = ref(false)
 const licenseOptions = RESOURCE_LICENSES.map(l => ({ value: l, label: l }))
 
 const visibilityOptions: Array<{ value: ResourceVisibility; label: string; hint: string }> = [
-  { value: 'general', label: 'General', hint: 'Public. Anyone can view and download.' },
-  { value: 'intern', label: 'Intern', hint: 'Listed only in the member library. Copy asset URL for direct use.' },
-  { value: 'closed', label: 'Closed', hint: 'Owner and admins only.' }
+  { value: 'general', label: 'Public', hint: 'Listed publicly. Anyone can view and download.' },
+  { value: 'intern', label: 'Internal', hint: 'Page visible to team members only. The file is public at its direct URL so company sites can embed it.' },
+  { value: 'closed', label: 'Closed', hint: 'Only the owner and admins can see the page and the files.' }
 ]
 
 const statusOptions: Array<{ value: ResourceStatus; label: string }> = [
@@ -135,10 +141,11 @@ async function save(): Promise<void> {
       }
     })
     actionMessage.value = 'Resource saved.'
+    await refresh()
     setTimeout(() => { if (actionMessage.value === 'Resource saved.') actionMessage.value = null }, 2400)
   } catch (err) {
     actionError.value = true
-    actionMessage.value = String(err)
+    actionMessage.value = describeError(err, 'Saving failed.')
   } finally {
     saving.value = false
   }
@@ -154,7 +161,7 @@ async function confirmDelete(): Promise<void> {
     await router.push('/admin')
   } catch (err) {
     actionError.value = true
-    actionMessage.value = String(err)
+    actionMessage.value = describeError(err, 'Deleting failed.')
   } finally {
     deleting.value = false
   }
@@ -174,13 +181,35 @@ function formatDate(iso: string): string {
   catch { return iso }
 }
 
-const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download`)
+const downloadUrl = computed(() => `/d/${slug.value}`)
+const isDirty = computed(() => {
+  const r = rawResource.value
+  if (!r) return false
+  return title.value !== r.title || description.value !== (r.description ?? '') || visibility.value !== r.visibility
+    || status.value !== r.status || license.value !== r.license || tagsRaw.value !== (r.tags ?? []).join(', ')
+    || attribution.value !== (r.attribution ?? '') || JSON.stringify(metadata.value) !== JSON.stringify(r.metadata ?? {})
+})
+
+// Messages handed over from the upload page (for example a failed cover).
+if (typeof route.query.notice === 'string') {
+  actionError.value = true
+  actionMessage.value = route.query.notice.slice(0, 300)
+}
+
+if (import.meta.client) {
+  const warn = (e: BeforeUnloadEvent): void => { if (isDirty.value) e.preventDefault() }
+  window.addEventListener('beforeunload', warn)
+  onBeforeUnmount(() => window.removeEventListener('beforeunload', warn))
+}
 </script>
 
 <template>
   <div class="edit">
     <header class="edit__header">
-      <NuxtLink to="/admin" class="edit__back">&larr; Dashboard</NuxtLink>
+      <div class="edit__toprow">
+        <NuxtLink to="/admin" class="edit__back">&larr; Dashboard</NuxtLink>
+        <NuxtLink v-if="rawResource" :to="`/resource/${rawResource.slug}`" class="edit__view">View page &rarr;</NuxtLink>
+      </div>
       <h1 class="edit__title">{{ rawResource?.title ?? 'Resource' }}</h1>
       <div class="edit__subtitle">
         <code class="edit__slug">{{ rawResource?.slug ?? '' }}</code>
@@ -188,12 +217,12 @@ const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download
           v-if="rawResource"
           class="edit__status"
           :class="`edit__status--${rawResource.status}`"
-        >{{ rawResource.status }}</span>
+        >{{ STATUS_LABELS[rawResource.status] }}</span>
         <span
           v-if="rawResource"
           class="edit__visibility"
           :class="`edit__visibility--${rawResource.visibility}`"
-        >{{ rawResource.visibility }}</span>
+        >{{ VISIBILITY_LABELS[rawResource.visibility] }}</span>
         <span v-if="!canEdit" class="edit__readonly">Read only</span>
       </div>
     </header>
@@ -234,6 +263,16 @@ const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download
           </div>
         </div>
       </section>
+
+      <ResourceMediaPanel
+        class="edit__media"
+        :slug="rawResource.slug"
+        :category="rawResource.category"
+        :files="rawResource.files"
+        :cover-url="rawResource.coverUrl"
+        :can-edit="canEdit"
+        @changed="refresh()"
+      />
 
       <form class="form" @submit.prevent="save">
         <section class="form__section">
@@ -353,8 +392,9 @@ const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download
               <path d="m7 10 5 5 5-5" />
               <path d="M5 21h14" />
             </svg>
-            Download file
+            {{ rawResource.files.length > 1 ? 'Download all' : 'Download file' }}
           </a>
+          <span v-if="isDirty" class="form__dirty">Unsaved changes</span>
           <button
             type="submit"
             class="btn btn--primary"
@@ -368,7 +408,8 @@ const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download
       <section v-if="canEdit" class="danger">
         <h2 class="danger__title">Danger zone</h2>
         <p class="danger__body">
-          Deleting this resource removes the file from storage permanently. This cannot be undone.
+          Deleting this resource removes its page, its files and its cover permanently. Direct URLs
+          embedded on other sites will stop working. This cannot be undone.
         </p>
         <button
           type="button"
@@ -392,6 +433,30 @@ const downloadUrl = computed(() => `/api/public/resources/${slug.value}/download
 
 .edit__header {
   margin-bottom: 28px;
+}
+
+.edit__toprow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.edit__view {
+  font-size: 0.75rem;
+  color: var(--fg-muted);
+
+  &:hover { color: var(--fg); }
+}
+
+.edit__media {
+  margin-bottom: 2rem;
+}
+
+.form__dirty {
+  margin-right: auto;
+  font-size: 0.72rem;
+  color: var(--warning);
 }
 
 .edit__back {

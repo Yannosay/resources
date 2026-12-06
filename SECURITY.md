@@ -90,6 +90,29 @@ All file responses come from `server/utils/serve-file.ts`:
 Covers are accepted only if their magic bytes identify PNG, JPEG, GIF or
 WebP. Avatars and banners are checked the same way.
 
+## Uploads
+
+- Files are uploaded straight to R2 through `/api/admin/uploads`, streamed
+  without buffering. Files above 90 MB use R2 multipart upload in 32 MB
+  parts. Limits: 5 GB per file, 10 GB and 2,000 files per resource.
+- Each upload is a session stored in KV for 24 hours. It belongs to the user
+  who started it, and other users get 404.
+- Declared paths are sanitised, checked against the category's accepted
+  types, and every request body must match its declared length exactly.
+- Objects are written under `resources/<slug>/files/<upload id>-...`. The
+  random upload id means an unfinished or concurrent upload cannot overwrite
+  live files. Committing checks that every object exists with the declared
+  size before the resource or its new file set goes live.
+
+## Audit log
+
+Sign-ins, password changes, account creation, resource create/edit/delete,
+file and cover replacement, member role/disable/delete and invite
+create/revoke are recorded with actor, target, client IP and a summary of
+the change. Entries are stored in R2 under `audit/` (one object each,
+newest first) and are readable by admins at `/admin/audit`. Recording an
+entry never blocks or fails the action itself.
+
 ## Page headers
 
 `server/middleware/00.security-headers.ts` sets on every Worker response
@@ -116,7 +139,8 @@ carry the same policy):
 - KV has no transactions. Invite redemption and the login rate limit can
   be raced by concurrent requests. Single-use invites may, in a narrow race,
   be redeemed twice.
-- Uploads are buffered in Worker memory (25 MB per file, 100 MB per
-  resource).
+- Abandoned uploads (a browser closed mid-upload) leave their objects in
+  R2 under an unguessable key that no resource references. They are not
+  served and do not affect anything, but they use storage until removed.
 - The download counter is batched per Worker isolate and flushed at most
   once a minute per resource, so it can undercount.

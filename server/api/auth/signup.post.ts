@@ -4,6 +4,7 @@ import { redeemInvite } from '../../utils/auth/invites'
 import { hashPassword } from '../../utils/auth/password'
 import { createSession } from '../../utils/auth/session'
 import { getUser, putUser, toSessionUser, type UserRecord } from '../../utils/auth/users'
+import { recordAudit } from '../../utils/audit'
 
 const INVITE_PREFIX = 'yri_'
 
@@ -80,6 +81,7 @@ export default defineEventHandler(async (event) => {
   }
 
   await createSession(event, user)
+  recordAudit(event, 'auth.signup', { actor: username, details: { role, via: isBootstrapFlow ? 'bootstrap' : 'invite' } })
 
   return { ok: true, user: toSessionUser(user) }
 })

@@ -63,6 +63,20 @@ Files (stable, embeddable, served inline with range support):
 The old `/api/public/resources/<slug>/download[?file=n][&inline=1]` URLs
 redirect permanently to the URLs above, so existing embeds keep working.
 
+Other endpoints:
+
+- `/sitemap.xml`: public resources and pages
+- `GET /api/health`: KV and R2 reachability, for uptime monitoring
+
+Team API (session required):
+
+- `POST /api/admin/uploads`, `PUT /api/admin/uploads/<id>/<index>[?part=n]`,
+  `POST /api/admin/uploads/<id>/<index>/complete`, `POST /api/admin/uploads/<id>/commit`:
+  direct uploads to R2 (multipart above 90 MB, up to 5 GB per file), used both
+  to create resources and to replace their files
+- `PUT|DELETE /api/admin/resources/<slug>/cover`: set or remove the cover
+- `GET /api/admin/audit`: audit log (admins)
+
 Public API:
 
 - `GET /api/public/resources?category=&owner=&scope=public|team&limit=`
@@ -88,6 +102,15 @@ The resource page picks a viewer per file type, not per category:
 
 Multi-file resources get a file navigator. Image sets and font families use
 their viewer's own navigation instead.
+
+## Team area
+
+- Dashboard with search, visibility/status filters and sorting
+- Upload: pick or drag files and whole folders, live progress, cancel
+- Edit: metadata, visibility, status, replace files (direct URLs keep
+  working when file names stay the same), cover image
+- Members: roles, disable, remove; invites valid for up to 7 days
+- Audit log of sign-ins and every content or membership change
 
 ## KV usage
 

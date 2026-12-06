@@ -194,12 +194,14 @@ export const CATEGORY_DEFS: Record<ResourceCategory, CategoryDef> = {
     ],
     upload: {
       kind: 'folder-or-file',
-      accept: ['.ts', '.tsx', '.js', '.jsx', '.vue', '.rs', '.py', '.go', '.java', '.kt', '.cs', '.cpp', '.c', '.h', '.rb', '.php', '.swift', '.sh', '.ps1', '.sql', '.json', '.toml', '.yaml', '.yml', '.zip'],
-      cover: false,
+      // A project folder contains docs, assets and config next to source
+      // files, so any file type is accepted here.
+      accept: ['*'],
+      cover: true,
       supportsVariants: false,
       minFiles: 1,
-      maxFiles: 500,
-      hint: 'Any source file, a folder, or a .zip bundle'
+      maxFiles: 2000,
+      hint: 'Source files, a whole project folder, or a .zip bundle'
     }
   },
   templates: {
@@ -214,12 +216,12 @@ export const CATEGORY_DEFS: Record<ResourceCategory, CategoryDef> = {
     ],
     upload: {
       kind: 'folder-or-file',
-      accept: ['.zip', '.tar', '.gz', '.tgz'],
+      accept: ['*'],
       cover: true,
       supportsVariants: false,
       minFiles: 1,
-      maxFiles: 1,
-      hint: 'ZIP, TAR, TGZ'
+      maxFiles: 2000,
+      hint: 'A template folder or an archive (ZIP, TAR, TGZ)'
     }
   },
   documents: {
@@ -235,7 +237,7 @@ export const CATEGORY_DEFS: Record<ResourceCategory, CategoryDef> = {
     upload: {
       kind: 'multi-file',
       accept: ['.pdf', '.doc', '.docx', '.odt', '.rtf', '.txt', '.md'],
-      cover: false,
+      cover: true,
       supportsVariants: true,
       minFiles: 1,
       maxFiles: 12,
@@ -262,12 +264,12 @@ export const CATEGORY_DEFS: Record<ResourceCategory, CategoryDef> = {
     ],
     upload: {
       kind: 'folder-or-file',
-      accept: ['.ttf', '.otf', '.woff', '.woff2', '.eot', '.zip'],
-      cover: false,
+      accept: ['.ttf', '.otf', '.woff', '.woff2', '.eot', '.zip', '.txt', '.md', '.pdf'],
+      cover: true,
       supportsVariants: false,
       minFiles: 1,
       maxFiles: 64,
-      hint: 'TTF, OTF, WOFF, WOFF2 — single files, a family, or a .zip'
+      hint: 'TTF, OTF, WOFF, WOFF2: single files, a family folder (licence files allowed), or a .zip'
     }
   },
   archives: {
@@ -282,7 +284,7 @@ export const CATEGORY_DEFS: Record<ResourceCategory, CategoryDef> = {
     upload: {
       kind: 'single-file',
       accept: ['.zip', '.tar', '.gz', '.tgz', '.7z', '.rar'],
-      cover: false,
+      cover: true,
       supportsVariants: false,
       minFiles: 1,
       maxFiles: 1,
@@ -300,7 +302,7 @@ export const CATEGORY_DEFS: Record<ResourceCategory, CategoryDef> = {
     upload: {
       kind: 'single-file',
       accept: ['*'],
-      cover: false,
+      cover: true,
       supportsVariants: false,
       minFiles: 1,
       maxFiles: 1,
@@ -497,6 +499,27 @@ export interface PublicResourceSummary {
   ownerDisplayName: string
   uploadedAt: string
   publishedAt: string | null
+}
+
+/** Upload limits shared by the uploader UI and the server. */
+export const UPLOAD_LIMITS = {
+  /** Largest single file. Files above SINGLE_PUT_MAX_BYTES use R2 multipart upload. */
+  MAX_FILE_BYTES: 5 * 1024 ** 3,
+  MAX_RESOURCE_BYTES: 10 * 1024 ** 3,
+  MAX_FILES: 2000,
+  /** Cloudflare rejects request bodies over 100 MB, so a single PUT stays below that. */
+  SINGLE_PUT_MAX_BYTES: 90 * 1024 ** 2,
+  /** Multipart part size (R2 needs at least 5 MiB for every part but the last). */
+  PART_BYTES: 32 * 1024 ** 2,
+  MAX_COVER_BYTES: 10 * 1024 ** 2
+} as const
+
+/** Whether a file name is accepted by a category's upload rules. */
+export function isAcceptedFile(category: ResourceCategory, name: string): boolean {
+  const accept = CATEGORY_DEFS[category].upload.accept
+  if (accept.includes('*')) return true
+  const ext = extensionOfName(name)
+  return ext !== '' && accept.includes(`.${ext}`)
 }
 
 export function isResourceCategory(value: unknown): value is ResourceCategory {

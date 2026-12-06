@@ -66,24 +66,26 @@ export function validateMetadata(category: ResourceCategory, raw: unknown): Reco
   for (const field of def.fields) {
     const value = input[field.key]
     if (value === undefined || value === null || value === '') continue
+    // Field definitions use `type`; `kind` is an older alias.
+    const kind = field.kind ?? field.type ?? 'text'
 
-    if (field.kind === 'number') {
+    if (kind === 'number') {
       const num = typeof value === 'number' ? value : Number(value)
       if (!Number.isFinite(num)) continue
-      const floored = Math.floor(num)
-      if (field.min !== undefined && floored < field.min) continue
-      if (field.max !== undefined && floored > field.max) continue
-      out[field.key] = floored
+      if (field.min !== undefined && num < field.min) continue
+      if (field.max !== undefined && num > field.max) continue
+      out[field.key] = Math.round(num * 1000) / 1000
       continue
     }
 
-    if (typeof value !== 'string') continue
-    const trimmed = value.replace(HTML_TAG_RE, '').trim().slice(0, field.maxLength ?? 500)
+    if (typeof value !== 'string' && typeof value !== 'number') continue
+    const trimmed = String(value).replace(HTML_TAG_RE, '').trim().slice(0, field.maxLength ?? 500)
     if (!trimmed) continue
 
-    if (field.kind === 'hex-color' && !HEX_COLOR_RE.test(trimmed)) continue
-    if (field.kind === 'language' && !LANGUAGE_RE.test(trimmed)) continue
-    if (field.kind === 'url' && !URL_RE.test(trimmed)) continue
+    if (kind === 'select' && !(field.options ?? []).some(o => o.value === trimmed)) continue
+    if (kind === 'hex-color' && !HEX_COLOR_RE.test(trimmed)) continue
+    if (kind === 'language' && !LANGUAGE_RE.test(trimmed)) continue
+    if (kind === 'url' && !URL_RE.test(trimmed)) continue
 
     out[field.key] = trimmed
   }

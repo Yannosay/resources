@@ -167,6 +167,7 @@
 </template>
 
 <script setup lang="ts">
+import { errorMessage as describeError } from '~/utils/uploader'
 import { computed, ref, watch } from 'vue'
 
 definePageMeta({ layout: 'admin', middleware: 'admin-auth' })
@@ -320,7 +321,7 @@ async function saveProfile(): Promise<void> {
     await afterProfileChange()
   } catch (error: unknown) {
     const status = (error as { response?: { status?: number; data?: { statusMessage?: string } } })?.response?.status
-    const message = (error as { response?: { data?: { statusMessage?: string } } })?.response?.data?.statusMessage
+    const message = describeError(error, '')
     profileError.value = true
     if (status === 409) profileMessage.value = message || 'That display name is already in use.'
     else if (status === 401) profileMessage.value = 'Your session expired. Reload and sign in again.'
