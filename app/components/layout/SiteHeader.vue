@@ -1,8 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import SocialIcon from '~/components/ui/SocialIcon.vue'
-
-const DISCORD_URL = 'https://discord.gg/SUvcrafTQm'
 
 const navLinks = [
   { to: '/browse', label: 'Browse' },
@@ -69,9 +66,6 @@ async function signOut(): Promise<void> {
       </div>
 
       <div class="header__actions">
-        <a :href="DISCORD_URL" target="_blank" rel="noopener noreferrer" class="header__icon" aria-label="Discord">
-          <SocialIcon name="discord" />
-        </a>
         <template v-if="user">
           <NuxtLink to="/admin" class="header__team">Team</NuxtLink>
           <NuxtLink :to="`/u/${user.username}`" class="avatar" :aria-label="`Your profile, ${user.displayName}`">
@@ -99,21 +93,19 @@ async function signOut(): Promise<void> {
     <div v-if="menuOpen" id="mobile-menu" class="menu">
       <nav class="menu__nav" aria-label="Mobile">
         <NuxtLink
-          v-for="(link, i) in navLinks"
+          v-for="link in navLinks"
           :key="link.to"
           :to="link.to"
           class="menu__link"
           active-class="menu__link--active"
-          :style="{ transitionDelay: `${60 + i * 35}ms` }"
         >
-          <span class="menu__num">{{ String(i + 1).padStart(2, '0') }}</span>
           {{ link.label }}
         </NuxtLink>
         <template v-if="user">
-          <NuxtLink to="/admin" class="menu__link"><span class="menu__num">{{ String(navLinks.length + 1).padStart(2, '0') }}</span>Team</NuxtLink>
-          <NuxtLink :to="`/u/${user.username}`" class="menu__link"><span class="menu__num">{{ String(navLinks.length + 2).padStart(2, '0') }}</span>Profile</NuxtLink>
+          <NuxtLink to="/admin" class="menu__link">Team</NuxtLink>
+          <NuxtLink :to="`/u/${user.username}`" class="menu__link">Profile</NuxtLink>
         </template>
-        <NuxtLink v-else to="/admin/login" class="menu__link"><span class="menu__num">{{ String(navLinks.length + 1).padStart(2, '0') }}</span>Sign in</NuxtLink>
+        <NuxtLink v-else to="/admin/login" class="menu__link">Sign in</NuxtLink>
       </nav>
       <button v-if="user" type="button" class="menu__signout" :disabled="signingOut" @click="signOut">Sign out</button>
     </div>
@@ -217,17 +209,6 @@ async function signOut(): Promise<void> {
   gap: 0.5rem;
 }
 
-.header__icon {
-  width: 40px;
-  height: 40px;
-  padding: 11px;
-  color: var(--fg-muted);
-  transition: color 0.2s var(--ease);
-
-  &:hover { color: var(--fg); }
-
-  @media (max-width: 480px) { display: none; }
-}
 
 .header__team {
   padding: 0 0.5rem;
@@ -337,11 +318,6 @@ async function signOut(): Promise<void> {
     &--active { color: var(--fg); }
   }
 
-  &__num {
-    font-size: 0.6rem;
-    letter-spacing: 0.15em;
-    color: var(--fg-dim);
-  }
 
   &__signout {
     align-self: flex-start;

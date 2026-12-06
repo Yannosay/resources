@@ -7,7 +7,7 @@ import PillButton from '~/components/ui/PillButton.vue'
 import CategoryIcon from '~/components/ui/CategoryIcon.vue'
 
 useHead({ title: 'Free production assets', titleTemplate: '%s | Yannosay Resources' })
-useSeoMeta({ description: 'Images, music, sound effects, video, code, templates, documents and fonts from Yannosay Productions. Free, made by people.' })
+useSeoMeta({ description: 'Images, music, sound effects, video, code, templates, documents and fonts from Yannosay Productions. Free to download.' })
 
 // One request serves both the latest list and the per-category counts.
 const { data } = await useFetch<{ resources: PublicResourceSummary[] }>('/api/public/resources', {
@@ -39,10 +39,10 @@ function search(): void {
   <div>
     <section class="hero">
       <div class="container hero__inner">
-        <h1 class="display hero__title">Free assets,<br><em>made by people.</em></h1>
+        <h1 class="display hero__title">Resources<em>.</em></h1>
         <p class="lede hero__lede">
           Images, music, sound effects, video, code, templates, documents and fonts from Yannosay Productions.
-          No account, no tracking, no generative AI.
+          Free to download, licensed per resource.
         </p>
         <form class="search" role="search" @submit.prevent="search">
           <label for="home-search" class="visually-hidden">Search resources</label>
