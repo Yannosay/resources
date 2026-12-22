@@ -1,6 +1,7 @@
 import { listResourceRecords } from '../../../utils/resource-store'
 import { listUsers } from '../../../utils/auth/users'
 import { requireSession } from '../../../utils/auth/session'
+import { thumbnailSource, thumbnailUrl } from '../../../utils/resource-files'
 
 export default defineEventHandler(async (event) => {
   const session = await requireSession(event)
@@ -33,6 +34,10 @@ export default defineEventHandler(async (event) => {
       uploadedAt: record.uploadedAt,
       updatedAt: record.updatedAt,
       publishedAt: record.publishedAt,
+      tags: record.tags,
+      thumbnailUrl: thumbnailUrl(record),
+      hasThumbnail: record.thumbKey !== null,
+      thumbnailSource: thumbnailSource(record),
       canEdit: session.role === 'admin' || record.ownerUsername === session.username
     }))
   }

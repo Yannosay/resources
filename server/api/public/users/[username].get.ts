@@ -1,3 +1,8 @@
+import { getUser, toPublicUser } from '../../../utils/auth/users'
+import { listResourceRecords } from '../../../utils/resource-store'
+import { getViewer, isListedFor, setViewerDependentCaching } from '../../../utils/resource-access'
+import { thumbnailUrl } from '../../../utils/resource-files'
+
 export default defineEventHandler(async (event) => {
   const username = String(getRouterParam(event, 'username') ?? '').toLowerCase()
   if (!/^[a-z0-9_-]{3,24}$/.test(username)) {
@@ -9,23 +14,13 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 404, statusMessage: 'User not found' })
   }
 
-  const session = await readSession(event)
-  const viewerUsername = session?.username ?? null
-  const viewerIsAdmin = session?.role === 'admin'
-  const isOwnProfile = viewerUsername === username
-  const canSeeEverything = viewerIsAdmin || isOwnProfile
+  const viewer = await getViewer(event)
+  const isOwnProfile = viewer.username === username
 
-  const allRecords = await listResourceRecords(event)
-  const visible = allRecords.filter(record => {
-    if (record.ownerUsername !== username) return false
-    if (canSeeEverything) return true
-    if (record.visibility !== 'general') return false
-    if (record.status !== 'published') return false
-    return true
-  })
-  visible.sort((a, b) => (a.uploadedAt < b.uploadedAt ? 1 : -1))
+  const visible = (await listResourceRecords(event))
+    .filter(record => record.ownerUsername === username && isListedFor(record, viewer))
 
-  setHeader(event, 'Cache-Control', canSeeEverything ? 'private, no-store' : 'public, max-age=60, s-maxage=300')
+  setViewerDependentCaching(event, viewer)
 
   return {
     ...toPublicUser(user),
@@ -39,11 +34,13 @@ export default defineEventHandler(async (event) => {
       status: record.status,
       size: record.size,
       downloads: record.downloads,
-      mimeType: record.mimeType,
-      previewUrl: record.mimeType.startsWith('image/')
-        ? `/api/public/resources/${record.slug}/download?inline=1`
-        : null,
-      uploadedAt: record.uploadedAt
+      fileCount: record.fileCount,
+      tags: record.tags,
+      thumbnailUrl: thumbnailUrl(record),
+      ownerUsername: record.ownerUsername,
+      ownerDisplayName: user.displayName,
+      uploadedAt: record.uploadedAt,
+      publishedAt: record.publishedAt
     }))
   }
 })

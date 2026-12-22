@@ -1,12 +1,15 @@
 import { getResourceRecord, putResourceRecord } from '../../../utils/resource-store'
 import { requireSession } from '../../../utils/auth/session'
-import { sanitizePlain, sanitizeMultiline, sanitizeTags } from '../../../utils/text'
+import { sanitizePlain, sanitizeMultiline } from '../../../utils/text'
 import {
   validateVisibility,
   validateStatus,
   validateLicense,
-  validateMetadata
+  validateMetadata,
+  assertValidDraft
 } from '../../../utils/validation'
+import { parseTags } from '~~/shared/resource'
+import { recordAudit } from '../../../utils/audit'
 
 export default defineEventHandler(async (event) => {
   const session = await requireSession(event)
@@ -31,7 +34,19 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 422, statusMessage: 'Invalid body' })
   }
 
-  const title = sanitizePlain(body.title ?? existing.title, 200)
+  const merged = {
+    title: body.title ?? existing.title,
+    description: body.description ?? existing.description,
+    visibility: body.visibility ?? existing.visibility,
+    status: body.status ?? existing.status,
+    license: body.license ?? existing.license,
+    tags: body.tags ?? existing.tags,
+    attribution: body.attribution ?? existing.attribution,
+    metadata: body.metadata ?? existing.metadata
+  }
+  assertValidDraft(existing.category, merged)
+
+  const title = sanitizePlain(merged.title, 200)
   if (!title) throw createError({ statusCode: 422, statusMessage: 'Title is required' })
 
   const description = sanitizeMultiline(body.description ?? existing.description, 2000)
@@ -39,7 +54,7 @@ export default defineEventHandler(async (event) => {
   const visibility = validateVisibility(body.visibility ?? existing.visibility)
   const status = validateStatus(body.status ?? existing.status)
   const license = validateLicense(body.license ?? existing.license)
-  const tags = sanitizeTags(body.tags ?? existing.tags)
+  const tags = parseTags(merged.tags)
   const metadata = validateMetadata(existing.category, body.metadata ?? existing.metadata)
 
   const now = new Date().toISOString()
@@ -65,6 +80,20 @@ export default defineEventHandler(async (event) => {
   }
 
   await putResourceRecord(event, updated)
+
+  const changed = (['title', 'description', 'attribution', 'visibility', 'status', 'license'] as const)
+    .filter(k => existing[k] !== updated[k])
+  if (JSON.stringify(existing.tags) !== JSON.stringify(updated.tags)) changed.push('tags' as never)
+  if (JSON.stringify(existing.metadata) !== JSON.stringify(updated.metadata)) changed.push('metadata' as never)
+  recordAudit(event, 'resource.updated', {
+    actor: session.username,
+    target: slug,
+    details: {
+      changed,
+      ...(existing.visibility !== updated.visibility ? { visibility: [existing.visibility, updated.visibility] } : {}),
+      ...(existing.status !== updated.status ? { status: [existing.status, updated.status] } : {})
+    }
+  })
 
   return { ok: true }
 })

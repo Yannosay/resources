@@ -7,7 +7,18 @@
           {{ isAdmin ? 'All resources on the platform.' : 'Your resources.' }}
         </p>
       </div>
-      <NuxtLink to="/admin/upload" class="admin-dashboard__cta">Upload resource</NuxtLink>
+      <div class="admin-dashboard__actions">
+        <button
+          v-if="missingThumbnails.length"
+          type="button"
+          class="admin-dashboard__secondary"
+          :disabled="thumbProgress !== null"
+          @click="backfillThumbnails"
+        >
+          {{ thumbProgress ? `Generating ${thumbProgress.done}/${thumbProgress.total}…` : `Generate ${missingThumbnails.length} missing thumbnail${missingThumbnails.length === 1 ? '' : 's'}` }}
+        </button>
+        <NuxtLink to="/admin/upload" class="admin-dashboard__cta">Upload resource</NuxtLink>
+      </div>
     </header>
 
     <p v-if="pending" class="admin-dashboard__state">Loading…</p>
@@ -46,6 +57,22 @@
       <section class="resource-table">
         <header class="resource-table__header">
           <h2 class="resource-table__title">Resources</h2>
+          <div class="resource-table__tools">
+            <input v-model="query" type="search" class="resource-table__search" placeholder="Search title, slug, owner, tag…" aria-label="Search resources">
+            <select v-model="visibilityFilter" class="resource-table__select" aria-label="Visibility">
+              <option value="all">All visibilities</option>
+              <option value="general">Public</option>
+              <option value="intern">Internal</option>
+              <option value="closed">Closed</option>
+            </select>
+            <select v-model="sort" class="resource-table__select" aria-label="Sort">
+              <option value="updated">Recently updated</option>
+              <option value="uploaded">Recently uploaded</option>
+              <option value="downloads">Most downloaded</option>
+              <option value="size">Largest</option>
+              <option value="title">Title A–Z</option>
+            </select>
+          </div>
           <div class="resource-table__filter" role="tablist" aria-label="Status filter">
             <button
               v-for="filter in statusFilters"
@@ -92,19 +119,18 @@
                     {{ item.ownerDisplayName }}
                   </NuxtLink>
                 </td>
-                <td>{{ item.category }}</td>
+                <td>{{ CATEGORY_DEFS[item.category]?.label ?? item.category }}</td>
                 <td>
-                  <span :class="['badge', `badge--vis-${item.visibility}`]">{{ item.visibility }}</span>
+                  <span :class="['badge', `badge--vis-${item.visibility}`]">{{ VISIBILITY_LABELS[item.visibility] }}</span>
                 </td>
                 <td>
-                  <span :class="['badge', `badge--status-${item.status}`]">{{ item.status }}</span>
+                  <span :class="['badge', `badge--status-${item.status}`]">{{ STATUS_LABELS[item.status] }}</span>
                 </td>
                 <td class="resource-table__cell-num">{{ formatBytes(item.size) }}</td>
                 <td class="resource-table__cell-num">{{ item.downloads }}</td>
                 <td class="resource-table__cell-actions">
-                  <NuxtLink :to="`/admin/resource/${item.slug}`" class="resource-table__action">
-                    Edit
-                  </NuxtLink>
+                  <NuxtLink :to="`/admin/resource/${item.slug}`" class="resource-table__action">Edit</NuxtLink>
+                  <NuxtLink :to="`/resource/${item.slug}`" class="resource-table__action">View</NuxtLink>
                 </td>
               </tr>
             </tbody>
@@ -118,6 +144,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { ResourceCategory, ResourceStatus, ResourceVisibility } from '~~/shared/resource'
+import { CATEGORY_DEFS } from '~~/shared/resource'
+import { STATUS_LABELS, VISIBILITY_LABELS } from '~/utils/format'
+import { generateThumbnail } from '~/utils/thumbnail'
 
 definePageMeta({
   layout: 'admin',
@@ -140,6 +169,11 @@ interface AdminResource {
   ownerUsername: string
   ownerDisplayName: string
   canEdit: boolean
+  tags?: string[]
+  uploadedAt: string
+  updatedAt: string
+  hasThumbnail: boolean
+  thumbnailSource: { url: string; kind: 'image' | 'video' } | null
 }
 
 type StatusFilter = 'all' | ResourceStatus
@@ -154,23 +188,55 @@ const statusFilters: { value: StatusFilter; label: string }[] = [
   { value: 'archived', label: 'Archived' }
 ]
 
-const { data: resourceData, pending, error } = await useFetch<{ resources: AdminResource[], scope: string }>(
+const { data: resourceData, pending, error, refresh } = await useFetch<{ resources: AdminResource[], scope: string }>(
   '/api/admin/resources',
   { key: 'admin-resources' }
 )
 
 const resources = computed<AdminResource[]>(() => resourceData.value?.resources ?? [])
 
+const missingThumbnails = computed(() => resources.value.filter(r => !r.hasThumbnail && r.thumbnailSource))
+const thumbProgress = ref<{ done: number; total: number } | null>(null)
+
+async function backfillThumbnails(): Promise<void> {
+  const todo = missingThumbnails.value
+  if (!todo.length || thumbProgress.value) return
+  thumbProgress.value = { done: 0, total: todo.length }
+  for (const r of todo) {
+    await generateThumbnail(r.slug, r.thumbnailSource!)
+    thumbProgress.value = { done: thumbProgress.value.done + 1, total: todo.length }
+  }
+  thumbProgress.value = null
+  await refresh()
+}
+
+const query = ref('')
+const visibilityFilter = ref<'all' | ResourceVisibility>('all')
+const sort = ref<'updated' | 'uploaded' | 'downloads' | 'size' | 'title'>('updated')
+
 const filtered = computed(() => {
-  if (status.value === 'all') return resources.value
-  return resources.value.filter(r => r.status === status.value)
+  const q = query.value.trim().toLowerCase()
+  const list = resources.value.filter((r) => {
+    if (status.value !== 'all' && r.status !== status.value) return false
+    if (visibilityFilter.value !== 'all' && r.visibility !== visibilityFilter.value) return false
+    if (q && ![r.title, r.slug, r.ownerUsername, r.ownerDisplayName, ...(r.tags ?? [])].join(' ').toLowerCase().includes(q)) return false
+    return true
+  })
+  const by = sort.value
+  return [...list].sort((a, b) => {
+    if (by === 'title') return a.title.localeCompare(b.title)
+    if (by === 'downloads') return b.downloads - a.downloads
+    if (by === 'size') return b.size - a.size
+    if (by === 'uploaded') return a.uploadedAt < b.uploadedAt ? 1 : -1
+    return a.updatedAt < b.updatedAt ? 1 : -1
+  })
 })
 
 const emptyMessage = computed(() => {
   if (resources.value.length === 0) {
     return isAdmin.value ? 'Nothing uploaded yet. Click Upload resource to begin.' : 'You have not uploaded anything yet.'
   }
-  return `No ${status.value} resources.`
+  return 'No resources match these filters.'
 })
 
 const stats = computed(() => {
@@ -282,10 +348,8 @@ function formatBytes(bytes: number): string {
 }
 
 .stats-grid__label {
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
   color: rgba(245, 245, 246, 0.35);
   margin-bottom: 0.5rem;
 }
@@ -313,6 +377,52 @@ function formatBytes(bytes: number): string {
   gap: 1rem;
   padding: 1.1rem 1.5rem;
   border-bottom: 1px solid rgba(245, 245, 246, 0.08);
+}
+
+.admin-dashboard__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.admin-dashboard__secondary {
+  padding: 0.6rem 1rem;
+  font-family: inherit;
+  font-size: 0.72rem;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  cursor: pointer;
+
+  &:disabled { opacity: 0.6; cursor: default; }
+}
+
+.resource-table__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  width: 100%;
+  order: 3;
+}
+
+.resource-table__search {
+  flex: 1 1 14rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.78rem;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.resource-table__select {
+  padding: 0.5rem 0.6rem;
+  font-size: 0.75rem;
+  color: var(--fg);
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
 }
 
 .resource-table__title {
@@ -370,10 +480,8 @@ function formatBytes(bytes: number): string {
 }
 
 .resource-table__table thead th {
-  font-size: 0.6rem;
+  font-size: 0.7rem;
   font-weight: 500;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
   color: rgba(245, 245, 246, 0.35);
   background: rgba(245, 245, 246, 0.015);
 }
@@ -382,6 +490,7 @@ function formatBytes(bytes: number): string {
 .resource-table__table tbody tr:hover { background: rgba(245, 245, 246, 0.02); }
 
 .resource-table__cell-title {
+  min-width: 12rem;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
@@ -427,27 +536,19 @@ function formatBytes(bytes: number): string {
   text-decoration: none;
   font-size: 0.78rem;
   transition: color 0.15s;
+  margin-left: 0.75rem;
 }
 
 .resource-table__action:hover { color: #f5f5f6; }
 
 .badge {
-  display: inline-block;
-  padding: 0.2rem 0.55rem;
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  border-radius: 4px;
-  border: 1px solid;
+  font-size: 0.74rem;
+  color: var(--fg-muted);
 }
 
-.badge--vis-general { color: #6ee7b7; border-color: rgba(110, 231, 183, 0.35); background: rgba(110, 231, 183, 0.06); }
-.badge--vis-intern { color: #fb923c; border-color: rgba(251, 146, 60, 0.35); background: rgba(251, 146, 60, 0.06); }
-.badge--vis-closed { color: #f87171; border-color: rgba(248, 113, 113, 0.35); background: rgba(248, 113, 113, 0.06); }
-
-.badge--status-published { color: #6ee7b7; border-color: rgba(110, 231, 183, 0.35); }
-.badge--status-draft { color: #fb923c; border-color: rgba(251, 146, 60, 0.35); }
-.badge--status-archived { color: rgba(245, 245, 246, 0.35); border-color: rgba(245, 245, 246, 0.08); }
+/* Normal states stay quiet; only exceptions draw attention. */
+.badge--vis-intern,
+.badge--vis-closed,
+.badge--status-draft { color: var(--fg); font-weight: 500; }
+.badge--status-archived { color: var(--fg-dim); }
 </style>

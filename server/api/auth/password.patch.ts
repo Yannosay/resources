@@ -1,7 +1,8 @@
 import { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from '#shared/user'
-import { requireSession } from '../../utils/auth/session'
+import { createSession, requireSession } from '../../utils/auth/session'
 import { getUser, putUser } from '../../utils/auth/users'
 import { hashPassword, verifyPassword } from '../../utils/auth/password'
+import { recordAudit } from '../../utils/audit'
 
 export default defineEventHandler(async (event) => {
   const session = await requireSession(event)
@@ -24,7 +25,11 @@ export default defineEventHandler(async (event) => {
   if (!ok) throw createError({ statusCode: 401, statusMessage: 'Current password is incorrect' })
 
   const passwordHash = await hashPassword(newPassword)
-  await putUser(event, { ...user, passwordHash, updatedAt: new Date().toISOString() })
+  // Bumping the epoch signs out every other device; this one gets a fresh session.
+  const updated = { ...user, passwordHash, sessionEpoch: (user.sessionEpoch ?? 0) + 1, updatedAt: new Date().toISOString() }
+  await putUser(event, updated)
+  await createSession(event, updated, { rememberMe: session.rememberMe })
+  recordAudit(event, 'auth.password_changed', { actor: user.username, details: { otherSessionsRevoked: true } })
 
   return { ok: true }
 })

@@ -1,6 +1,8 @@
 import { getResourceRecord, deleteResourceRecord } from '../../../utils/resource-store'
 import { requireSession } from '../../../utils/auth/session'
 import { deleteResourceAssets } from '../../../utils/resource-files'
+import { getStorage } from '../../../utils/storage'
+import { recordAudit } from '../../../utils/audit'
 
 export default defineEventHandler(async (event) => {
   const session = await requireSession(event)
@@ -21,7 +23,10 @@ export default defineEventHandler(async (event) => {
   }
 
   await deleteResourceAssets(event, slug, { storageKey: record.storageKey || undefined })
+  if (record.coverKey) await getStorage(event).delete(record.coverKey).catch(() => undefined)
+  if (record.thumbKey) await getStorage(event).delete(record.thumbKey).catch(() => undefined)
   await deleteResourceRecord(event, slug)
+  recordAudit(event, 'resource.deleted', { actor: session.username, target: slug, details: { title: record.title, owner: record.ownerUsername } })
 
   return { ok: true }
 })

@@ -1,3 +1,6 @@
+import { getUser } from '../../../../utils/auth/users'
+import { getStorage } from '../../../../utils/storage'
+
 export default defineEventHandler(async (event) => {
   const username = String(getRouterParam(event, 'username') ?? '').toLowerCase()
   if (!/^[a-z0-9_-]{3,24}$/.test(username)) {

@@ -57,9 +57,7 @@
             :resource="item"
             :show-visibility-badge="isOwnProfile || isAdmin"
             :show-status-badge="isOwnProfile || isAdmin"
-            :show-delete="canDeleteAny"
-            :deleting="deletingSlug === item.slug"
-            @delete="confirmDelete"
+            :show-owner="false"
           />
         </div>
       </section>
@@ -68,25 +66,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import ResourceCard from '~/components/ui/ResourceCard.vue'
-import type { ResourceCategory, ResourceStatus, ResourceVisibility } from '~~/shared/resource'
-
-interface ProfileResource {
-  slug: string
-  title: string
-  description: string
-  category: ResourceCategory
-  visibility: ResourceVisibility
-  status: ResourceStatus
-  size: number
-  downloads: number
-  mimeType: string
-  previewUrl: string | null
-  uploadedAt: string
-  ownerUsername: string
-  ownerDisplayName: string
-}
+import type { PublicResourceSummary } from '~~/shared/resource'
 
 interface ProfileResponse {
   username: string
@@ -97,13 +79,13 @@ interface ProfileResponse {
   bannerUrl: string | null
   createdAt: string
   isOwnProfile: boolean
-  resources: ProfileResource[]
+  resources: PublicResourceSummary[]
 }
 
 const route = useRoute()
 const username = computed(() => String(route.params.username ?? '').toLowerCase())
 
-const { data: profile, pending, error, refresh } = await useFetch<ProfileResponse>(
+const { data: profile, pending, error } = await useFetch<ProfileResponse>(
   () => `/api/public/users/${username.value}`,
   { key: () => `profile-${username.value}` }
 )
@@ -111,31 +93,6 @@ const { data: profile, pending, error, refresh } = await useFetch<ProfileRespons
 const { user } = useTeamSession()
 const isAdmin = computed(() => user.value?.role === 'admin')
 const isOwnProfile = computed(() => profile.value?.isOwnProfile === true)
-
-const canDeleteAny = computed(() => isAdmin.value === true)
-
-const deletingSlug = ref<string | null>(null)
-const deleteError = ref('')
-
-async function confirmDelete(slug: string): Promise<void> {
-  if (deletingSlug.value) return
-  const confirmed = window.confirm(`Delete "${slug}" permanently? This cannot be undone.`)
-  if (!confirmed) return
-
-  deletingSlug.value = slug
-  deleteError.value = ''
-  try {
-    await $fetch(`/api/admin/resources/${slug}`, { method: 'DELETE' })
-    await refresh()
-  } catch (err: unknown) {
-    const status = (err as { response?: { status?: number } })?.response?.status
-    if (status === 403) deleteError.value = 'You do not have permission to delete this resource.'
-    else deleteError.value = 'Delete failed. Try again.'
-    window.alert(deleteError.value)
-  } finally {
-    deletingSlug.value = null
-  }
-}
 
 useCanonical(() => `/u/${username.value}`)
 
@@ -201,15 +158,20 @@ function prettyHost(url: string): string {
   border: 1px solid var(--line);
 }
 
+/*
+ * The avatar overlaps the banner by --overlap; the name block is pushed down
+ * by the same amount so it always starts below the banner edge.
+ */
 .profile__head {
+  --overlap: 3rem;
   display: flex;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 1.25rem;
-  margin-top: -4rem;
+  margin-top: calc(var(--overlap) * -1);
   padding-left: 1.5rem;
 
   @media (max-width: 640px) {
-    margin-top: -3rem;
+    --overlap: 2.25rem;
     padding-left: 0.5rem;
     gap: 0.9rem;
   }
@@ -245,16 +207,16 @@ function prettyHost(url: string): string {
 }
 
 .profile__headings {
-  padding-bottom: 0.5rem;
+  padding-top: calc(var(--overlap) + 0.6rem);
   min-width: 0;
 }
 
 .profile__name {
   font-family: var(--font-sans);
-  font-weight: 700;
-  font-size: clamp(1.35rem, 3vw, 1.75rem);
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+  font-weight: 900;
+  font-size: clamp(1.8rem, 4.5vw, 2.8rem);
+  letter-spacing: -0.04em;
+  line-height: 1;
   color: var(--fg);
   overflow-wrap: anywhere;
 }

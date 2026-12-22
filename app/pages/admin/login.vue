@@ -1,7 +1,6 @@
 <template>
   <div class="auth-page">
     <form class="auth-card" @submit.prevent="submit">
-      <p class="auth-card__eyebrow">Team access</p>
       <h1 class="auth-card__title">Sign in</h1>
       <p class="auth-card__lede">Sign in with your team username and password.</p>
 
@@ -63,6 +62,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { isSameSitePath } from '~/utils/format'
 
 definePageMeta({ layout: false })
 useHead({ title: 'Sign in', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
@@ -89,7 +89,7 @@ async function submit(): Promise<void> {
       },
       headers: { 'Content-Type': 'application/json' }
     })
-    const next = typeof route.query.next === 'string' && route.query.next.startsWith('/')
+    const next = typeof route.query.next === 'string' && isSameSitePath(route.query.next)
       ? route.query.next
       : '/admin'
     await navigateTo(next, { replace: true })
@@ -110,7 +110,6 @@ async function submit(): Promise<void> {
 
 .auth-page { @include auth.auth-page; }
 .auth-card { @include auth.auth-card; }
-.auth-card__eyebrow { @include auth.auth-eyebrow; }
 .auth-card__title { @include auth.auth-title; }
 .auth-card__lede { @include auth.auth-lede; }
 .auth-card__field { @include auth.auth-field; }
